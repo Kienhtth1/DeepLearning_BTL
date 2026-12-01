@@ -1,0 +1,23 @@
+{
+  "model": "vae",
+  "seed": 42,
+  "num_params": 1118081,
+  "checkpoint_path": "checkpoints/vae_best.pth",
+  "checkpoint_size_mb": 12.829,
+  "train_log_path": "outputs/vae_train_log.json",
+  "completed_epochs": 30,
+  "total_time_sec": 1203.1,
+  "avg_epoch_sec": 40.04,
+  "device": "cuda",
+  "speed_n_images": 1024,
+  "batch_size": 128,
+  "total_gen_time_sec": 0.0229,
+  "images_per_sec": 44772.5217,
+  "sec_per_image": 2.2e-05,
+  "peak_vram_mb": 35.79,
+  "lpips_diversity": 0.338921,
+  "lpips_std": 0.101369,
+  "lpips_n_images": 1000,
+  "lpips_n_pairs": 2000,
+  "lpips_net": "alex"
+}
