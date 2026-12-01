@@ -1,7 +1,10 @@
 """[Phase 2 - TV1] Training script cho VAE.
 
-    python main.py train  --config configs/vae.yaml
+    python main.py train  --config configs/vae.yaml      # VAE thường  -> tiền tố "vae"
+    python main.py train  --config configs/cvae.yaml     # CVAE (Phase 3) -> tiền tố "cvae"
     python main.py sample --config configs/vae.yaml --ckpt checkpoints/vae_best.pth
+
+Tiền tố file đầu ra lấy theo `model.name` trong config, nên VAE và CVAE không ghi đè nhau.
 
 Cùng quy ước đầu ra với train_ddpm.py để Phase 4 đánh giá chung:
 - checkpoints/vae_best.pth, checkpoints/vae_last.pth (có `model_config` để nạp lại)
@@ -71,7 +74,7 @@ def evaluate(model: VAE, loader, device) -> dict[str, float]:
     return {k: v / max(1, n) for k, v in tot.items()}
 
 
-def plot_loss_curve(history: list[dict], save_path: Path) -> None:
+def plot_loss_curve(history: list[dict], save_path: Path, title: str = "VAE Training & Validation Loss") -> None:
     ep = [h["epoch"] for h in history]
     fig, axes = plt.subplots(1, 3, figsize=(15, 4))
     for ax, key, title in zip(axes, ["loss", "recon", "kl"], ["Tổng loss (recon + β·KL)", "Reconstruction (MSE)", "KL divergence"]):
@@ -81,7 +84,7 @@ def plot_loss_curve(history: list[dict], save_path: Path) -> None:
         ax.set_xlabel("Epoch")
         ax.grid(True, linestyle=":", alpha=0.6)
         ax.legend()
-    fig.suptitle("VAE Training & Validation Loss")
+    fig.suptitle(title)
     fig.tight_layout()
     save_path.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(save_path, dpi=150)
@@ -96,17 +99,19 @@ def train_vae(
 ) -> dict[str, Any]:
     seed = cfg.get("seed", 42)
     set_seed(seed)
+    name = str(cfg.get("model", {}).get("name", "vae")).lower()   # "vae" | "cvae"
+    tag = name.upper()
     device = get_device() if device is None else torch.device(device)
-    print(f"[VAE Train] Thiết bị: {device}")
+    print(f"[{tag} Train] Thiết bị: {device}")
 
     train_loader, info = get_dataloader_from_config(cfg, split="train")
     val_loader, _ = get_dataloader_from_config(cfg, split="val")
-    print(f"[VAE Train] Dataset: {info.name} | Shape: ({info.channels}, {info.image_size}, {info.image_size}) "
+    print(f"[{tag} Train] Dataset: {info.name} | Shape: ({info.channels}, {info.image_size}, {info.image_size}) "
           f"| Train: {info.num_samples} | Val: {len(val_loader.dataset)}")
 
     model, model_config = build_vae(cfg, info)
     model.to(device)
-    print(f"[VAE Train] Số tham số: {model.num_params():,} | latent_dim={model.latent_dim} "
+    print(f"[{tag} Train] Số tham số: {model.num_params():,} | latent_dim={model.latent_dim} "
           f"| beta={model.beta} | conditional={model.conditional}")
 
     t = cfg.get("train", {})
@@ -123,7 +128,7 @@ def train_vae(
 
     out = cfg.get("output", {})
     ckpt_dir = Path(checkpoint_dir or out.get("checkpoint_dir", ROOT_DIR / "checkpoints"))
-    samples_dir = Path(sample_dir or out.get("sample_dir", ROOT_DIR / "outputs" / "samples")) / "vae"
+    samples_dir = Path(sample_dir or out.get("sample_dir", ROOT_DIR / "outputs" / "samples")) / name
     log_dir = Path(out.get("log_dir", ROOT_DIR / "outputs"))
     for d in (ckpt_dir, samples_dir, log_dir):
         d.mkdir(parents=True, exist_ok=True)
@@ -190,12 +195,12 @@ def train_vae(
             "data_config": cfg.get("data", {}),
             "seed": seed,
         }
-        torch.save(payload, ckpt_dir / "vae_last.pth")
+        torch.save(payload, ckpt_dir / f"{name}_last.pth")
         if val_m["loss"] < best_val:
             best_val = val_m["loss"]
             payload["best_val_loss"] = best_val
-            torch.save(payload, ckpt_dir / "vae_best.pth")
-            print(f"  -> Cập nhật vae_best.pth (val loss {best_val:.2f})")
+            torch.save(payload, ckpt_dir / f"{name}_best.pth")
+            print(f"  -> Cập nhật {name}_best.pth (val loss {best_val:.2f})")
 
         if n_preview > 0 and (epoch % sample_every == 0 or epoch == epochs or epoch == 1):
             nrow = int(math.isqrt(n_preview)) or 8
@@ -207,12 +212,12 @@ def train_vae(
             print(f"  -> Lưu ảnh mẫu & tái tạo: {samples_dir}")
 
     total = time.time() - t_start
-    print(f"[VAE Train] Xong trong {total:.1f}s. Best val loss: {best_val:.2f}")
+    print(f"[{tag} Train] Xong trong {total:.1f}s. Best val loss: {best_val:.2f}")
 
-    plot_loss_curve(history, log_dir / "vae_loss_curve.png")
-    with open(log_dir / "vae_train_log.json", "w", encoding="utf-8") as fh:
+    plot_loss_curve(history, log_dir / f"{name}_loss_curve.png", title=f"{tag} Training & Validation Loss")
+    with open(log_dir / f"{name}_train_log.json", "w", encoding="utf-8") as fh:
         json.dump({
-            "model": "vae",
+            "model": name,
             "dataset": info.name,
             "num_params": model.num_params(),
             "model_config": model_config,
@@ -223,11 +228,11 @@ def train_vae(
             "device": str(device),
             "history": history,
         }, fh, indent=2, ensure_ascii=False)
-    print(f"[VAE Train] Đã lưu {log_dir / 'vae_loss_curve.png'} và {log_dir / 'vae_train_log.json'}")
+    print(f"[{tag} Train] Đã lưu {log_dir / f'{name}_loss_curve.png'} và {log_dir / f'{name}_train_log.json'}")
 
     return {
         "best_val_loss": best_val,
         "history": history,
-        "best_ckpt": str(ckpt_dir / "vae_best.pth"),
-        "last_ckpt": str(ckpt_dir / "vae_last.pth"),
+        "best_ckpt": str(ckpt_dir / f"{name}_best.pth"),
+        "last_ckpt": str(ckpt_dir / f"{name}_last.pth"),
     }

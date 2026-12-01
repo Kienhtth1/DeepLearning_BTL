@@ -44,7 +44,7 @@ def main(argv: list[str] | None = None) -> None:
         if model_name == "ddpm":
             from src.training.train_ddpm import train_ddpm
             train_ddpm(cfg)
-        elif model_name == "vae":
+        elif model_name in ("vae", "cvae"):
             from src.training.train_vae import train_vae
             train_vae(cfg)
         else:
@@ -54,7 +54,7 @@ def main(argv: list[str] | None = None) -> None:
         model_name = cfg.get("model", {}).get("name", "ddpm").lower()
         if model_name == "ddpm":
             _run_ddpm_sample(cfg, ckpt_path=args.ckpt, n_samples=args.n_samples)
-        elif model_name == "vae":
+        elif model_name in ("vae", "cvae"):
             _run_vae_sample(cfg, ckpt_path=args.ckpt, n_samples=args.n_samples)
         else:
             sys.exit(f"Sinh ảnh cho mô hình '{model_name}' chưa được triển khai (thuộc TV1/TV2).")
@@ -135,7 +135,8 @@ def _run_vae_sample(cfg: dict, ckpt_path: str | None = None, n_samples: int = 16
 
     set_seed(cfg.get("seed", 42))
     device = get_device()
-    ckpt_file = Path(ckpt_path or Path(cfg.get("output", {}).get("checkpoint_dir", "checkpoints")) / "vae_best.pth")
+    name = str(cfg.get("model", {}).get("name", "vae")).lower()
+    ckpt_file = Path(ckpt_path or Path(cfg.get("output", {}).get("checkpoint_dir", "checkpoints")) / f"{name}_best.pth")
     if not ckpt_file.exists():
         sys.exit(f"Lỗi: Không tìm thấy checkpoint tại {ckpt_file}")
     model, ckpt = load_vae(ckpt_file, device)
@@ -143,8 +144,8 @@ def _run_vae_sample(cfg: dict, ckpt_path: str | None = None, n_samples: int = 16
 
     out_dir = Path(cfg.get("output", {}).get("sample_dir", "outputs/samples"))
     nrow = int(math.isqrt(n_samples)) or 4
-    save_image_grid(model.sample(n_samples, device=device), out_dir / "vae_sampled.png", nrow=nrow)
-    print(f"[VAE Sample] Đã lưu {out_dir / 'vae_sampled.png'}")
+    save_image_grid(model.sample(n_samples, device=device), out_dir / f"{name}_sampled.png", nrow=nrow)
+    print(f"[VAE Sample] Đã lưu {out_dir / f'{name}_sampled.png'}")
 
     # Nội suy trong không gian ẩn: mỗi hàng là 1 cặp ảnh val
     loader, _ = get_dataloader_from_config(cfg, split="val")
@@ -154,8 +155,8 @@ def _run_vae_sample(cfg: dict, ckpt_path: str | None = None, n_samples: int = 16
     for i in range(0, min(8, x.size(0) - 1), 2):
         yi = y[i].to(device) if model.conditional else None
         rows.append(model.interpolate(x[i], x[i + 1], steps=10, y=yi))
-    save_image_grid(torch.cat(rows), out_dir / "vae_interpolation.png", nrow=10)
-    print(f"[VAE Sample] Đã lưu {out_dir / 'vae_interpolation.png'}")
+    save_image_grid(torch.cat(rows), out_dir / f"{name}_interpolation.png", nrow=10)
+    print(f"[VAE Sample] Đã lưu {out_dir / f'{name}_interpolation.png'}")
 
 
 if __name__ == "__main__":
