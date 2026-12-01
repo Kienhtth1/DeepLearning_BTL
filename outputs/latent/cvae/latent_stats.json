@@ -1,0 +1,30 @@
+{
+  "model": "cvae",
+  "checkpoint": "checkpoints/cvae_best.pth",
+  "n_images": 5000,
+  "latent_dim": 128,
+  "active_units": 36,
+  "dims_kl_gt_0.1": 26,
+  "total_kl_mean": 17.713,
+  "kl_per_dim_top": {
+    "125": 2.2572,
+    "55": 1.72,
+    "124": 1.4929,
+    "54": 1.3748,
+    "7": 1.354,
+    "47": 1.0977,
+    "100": 0.9196,
+    "56": 0.783
+  },
+  "mu_norm_mean": 3.773,
+  "sqrt_latent_dim": 11.314,
+  "figures": [
+    "class_grid.png",
+    "class_swap.png",
+    "interpolation_lerp_vs_slerp.png",
+    "kl_per_dim.png",
+    "latent_pca.png",
+    "latent_tsne.png",
+    "traversal.png"
+  ]
+}
