@@ -1,0 +1,5 @@
+# [Phase 3 - TV1] Conditional VAE: sinh ảnh theo nhãn lớp (so sánh với Conditional DCGAN của TV2)
+_base_: vae.yaml
+model:
+  name: cvae
+  conditional: true

@@ -93,6 +93,14 @@ def preprocess_tensor_for_inception(images: torch.Tensor) -> torch.Tensor:
     return (x - mean) / std
 
 
+def _sqrtm(m: np.ndarray) -> np.ndarray:
+    """linalg.sqrtm tương thích mọi bản SciPy (SciPy >= 1.18 đã bỏ tham số `disp`)."""
+    try:
+        return linalg.sqrtm(m, disp=False)[0]
+    except TypeError:
+        return linalg.sqrtm(m)
+
+
 def calculate_frechet_distance(
     mu1: np.ndarray,
     sigma1: np.ndarray,
@@ -113,10 +121,10 @@ def calculate_frechet_distance(
     diff = mu1 - mu2
 
     # Căn bậc hai ma trận tích hiệp phương sai
-    covmean, _ = linalg.sqrtm(sigma1.dot(sigma2), disp=False)
+    covmean = _sqrtm(sigma1.dot(sigma2))
     if not np.isfinite(covmean).all():
         offset = np.eye(sigma1.shape[0]) * eps
-        covmean = linalg.sqrtm((sigma1 + offset).dot(sigma2 + offset))
+        covmean = _sqrtm((sigma1 + offset).dot(sigma2 + offset))
 
     # Loại bỏ phần ảo cực nhỏ do sai số làm tròn dấu phẩy động
     if np.iscomplexobj(covmean):
