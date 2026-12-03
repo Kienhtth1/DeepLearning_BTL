@@ -184,3 +184,54 @@ def test_benchmark_model_reuses_generated_images_and_saves_json(tmp_path: Path):
     assert saved["lpips_n_pairs"] == 16
     assert saved["images_per_sec"] > 0
     assert result["lpips_diversity"] == saved["lpips_diversity"]
+
+
+def test_evaluate_ddpm_offline_saves_eval_and_benchmark_json(tmp_path: Path):
+    from src.evaluation.eval_ddpm import evaluate_ddpm
+    from src.models.ddpm import DDPM
+
+    m_cfg = {
+        "channels": 1,
+        "image_size": 32,
+        "num_classes": 10,
+        "timesteps": 4,
+        "beta_start": 1e-4,
+        "beta_end": 0.02,
+        "beta_schedule": "linear",
+        "base_channels": 8,
+        "channel_mults": (1, 2),
+        "num_res_blocks": 1,
+        "dropout": 0.0,
+    }
+    ddpm = DDPM(**m_cfg)
+    ckpt_file = tmp_path / "ddpm_best.pth"
+    torch.save(
+        {
+            "epoch": 2,
+            "model_state_dict": ddpm.state_dict(),
+            "best_val_loss": 0.05,
+            "model_config": m_cfg,
+            "seed": 42,
+        },
+        ckpt_file,
+    )
+
+    out_dir = tmp_path / "outputs"
+    res = evaluate_ddpm(
+        config_path="configs/ddpm.yaml",
+        ckpt_path=ckpt_file,
+        n_speed_images=2,
+        n_diversity=4,
+        n_pairs=3,
+        batch_size=2,
+        device="cpu",
+        skip_fid=True,
+        lpips_fn=FakeLPIPS(),
+        out_dir=out_dir,
+    )
+
+    assert res["model"] == "ddpm"
+    assert res["epoch"] == 2
+    assert res["best_val_loss"] == 0.05
+    assert (out_dir / "ddpm_eval.json").is_file()
+    assert (out_dir / "ddpm_benchmark.json").is_file()

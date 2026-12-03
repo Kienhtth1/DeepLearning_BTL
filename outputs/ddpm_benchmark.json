@@ -1,0 +1,23 @@
+{
+  "model": "ddpm",
+  "seed": 42,
+  "num_params": 6137985,
+  "checkpoint_path": "checkpoints/ddpm_best.pth",
+  "checkpoint_size_mb": 94.019,
+  "train_log_path": "outputs/ddpm_train_log.json",
+  "completed_epochs": 30,
+  "total_time_sec": 5050.97,
+  "avg_epoch_sec": 167.25,
+  "device": "cuda",
+  "speed_n_images": 128,
+  "batch_size": 128,
+  "total_gen_time_sec": 129.0084,
+  "images_per_sec": 0.9922,
+  "sec_per_image": 1.007878,
+  "peak_vram_mb": 694.02,
+  "lpips_diversity": 0.39107,
+  "lpips_std": 0.117563,
+  "lpips_n_images": 1000,
+  "lpips_n_pairs": 2000,
+  "lpips_net": "alex"
+}
