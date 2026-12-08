@@ -1,0 +1,16 @@
+[
+  {
+    "model": "dcgan",
+    "checkpoint": "checkpoints\\dcgan_best.pth",
+    "n_samples": 10000,
+    "num_params": 1728128,
+    "fid": 52.6633
+  },
+  {
+    "model": "cdcgan",
+    "checkpoint": "checkpoints\\cdcgan_best.pth",
+    "n_samples": 10000,
+    "num_params": 1375808,
+    "fid": 40.7312
+  }
+]
