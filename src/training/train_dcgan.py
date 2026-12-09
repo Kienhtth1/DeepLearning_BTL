@@ -151,6 +151,9 @@ def train_dcgan(
     # Cấu hình huấn luyện (chuẩn DCGAN: Adam lr=2e-4, beta1=0.5, beta2=0.999)
     train_cfg = cfg.get("train", {})
     epochs = int(train_cfg.get("epochs", 30))
+    if epochs < 1:
+        raise ValueError("train.epochs phải >= 1")
+    warmup_epochs = min(max(0, int(train_cfg.get("warmup_epochs", epochs // 2))), epochs - 1)
     lr = float(train_cfg.get("lr", 2.0e-4))
     lr_g = float(train_cfg.get("lr_g", lr))
     lr_d = float(train_cfg.get("lr_d", lr))
@@ -180,10 +183,12 @@ def train_dcgan(
     outputs_dir = Path(out_cfg.get("log_dir", ROOT_DIR / "outputs"))
     outputs_dir.mkdir(parents=True, exist_ok=True)
 
-    best_val_loss = float("inf")
+    best_epoch = None
+    best_val_loss = None
+    best_score = float("inf")
     history: list[dict[str, Any]] = []
 
-    print(f"[DCGAN Train] Bắt đầu huấn luyện {epochs} epochs...")
+    print(f"[DCGAN Train] Bắt đầu huấn luyện {epochs} epochs (xét best từ epoch {warmup_epochs + 1})...")
     total_start_time = time.time()
 
     for epoch in range(1, epochs + 1):
@@ -218,6 +223,7 @@ def train_dcgan(
                 d_fake_val += d_metrics["d_fake"] / d_steps
 
             # 2. Cập nhật Generator
+            model.discriminator.requires_grad_(False)
             g_loss_val = 0.0
             for _ in range(g_steps):
                 optimizer_g.zero_grad()
@@ -228,6 +234,7 @@ def train_dcgan(
                 optimizer_g.step()
 
                 g_loss_val += g_metrics["g_loss"] / g_steps
+            model.discriminator.requires_grad_(True)
 
             running_d_loss += d_loss_val * batch_size_curr
             running_g_loss += g_loss_val * batch_size_curr
@@ -250,6 +257,13 @@ def train_dcgan(
 
         val_metrics = evaluate_loss(model, val_loader, device)
         val_loss = val_metrics["loss"]
+        balance_penalty = abs(val_metrics["d_real"] - 0.5) + abs(val_metrics["d_fake"] - 0.5)
+        selection_score = val_loss + balance_penalty
+        is_best = epoch > warmup_epochs and math.isfinite(selection_score) and selection_score < best_score
+        if is_best:
+            best_epoch = epoch
+            best_val_loss = val_loss
+            best_score = selection_score
         epoch_time = time.time() - epoch_start_time
 
         history.append({
@@ -260,6 +274,9 @@ def train_dcgan(
             "val_loss": round(val_loss, 5),
             "val_d_loss": round(val_metrics["d_loss"], 5),
             "val_g_loss": round(val_metrics["g_loss"], 5),
+            "val_d_real": round(val_metrics["d_real"], 4),
+            "val_d_fake": round(val_metrics["d_fake"], 4),
+            "selection_score": round(selection_score, 5),
             "d_real": round(avg_d_real, 4),
             "d_fake": round(avg_d_fake, 4),
             "duration_sec": round(epoch_time, 2),
@@ -291,7 +308,9 @@ def train_dcgan(
             "optimizer_g_state_dict": optimizer_g.state_dict(),
             "train_loss": train_loss,
             "val_loss": val_loss,
-            "best_val_loss": min(best_val_loss, val_loss),
+            "selection_score": selection_score,
+            "best_epoch": best_epoch,
+            "best_val_loss": best_val_loss,
             "model_config": full_model_config,
             "train_config": train_cfg,
             "seed": seed,
@@ -301,11 +320,9 @@ def train_dcgan(
         torch.save(ckpt_payload, ckpt_dir / "dcgan_last.pth")
 
         # Lưu dcgan_best.pth
-        if val_loss < best_val_loss:
-            best_val_loss = val_loss
-            ckpt_payload["best_val_loss"] = best_val_loss
+        if is_best:
             torch.save(ckpt_payload, ckpt_dir / "dcgan_best.pth")
-            print(f"  -> Đã cập nhật checkpoint tốt nhất: {ckpt_dir / 'dcgan_best.pth'} (Val Loss: {val_loss:.4f})")
+            print(f"  -> Đã cập nhật {ckpt_dir / 'dcgan_best.pth'} (epoch {epoch}, điểm chọn {selection_score:.4f})")
 
         # Sinh ảnh xem trước định kỳ hoặc ở epoch cuối
         if (epoch % sample_every == 0 or epoch == epochs) and n_preview > 0:
@@ -317,7 +334,7 @@ def train_dcgan(
             print(f"  -> Lưu ảnh mẫu xem trước: {preview_path}")
 
     total_time = time.time() - total_start_time
-    print(f"[DCGAN Train] Hoàn thành huấn luyện trong {total_time:.1f}s. Best Val Loss: {best_val_loss:.4f}")
+    print(f"[DCGAN Train] Hoàn thành huấn luyện trong {total_time:.1f}s. Best epoch: {best_epoch}")
 
     # Vẽ biểu đồ loss
     loss_curve_path = outputs_dir / "dcgan_loss_curve.png"
@@ -331,6 +348,8 @@ def train_dcgan(
             {
                 "model": "dcgan",
                 "epochs": epochs,
+                "warmup_epochs": warmup_epochs,
+                "best_epoch": best_epoch,
                 "best_val_loss": best_val_loss,
                 "total_time_sec": total_time,
                 "history": history,
@@ -341,7 +360,11 @@ def train_dcgan(
         )
     print(f"[DCGAN Train] Đã lưu log huấn luyện: {log_path}")
 
+    if best_epoch is None:
+        raise RuntimeError("Không có epoch nào có điểm chọn checkpoint hợp lệ sau warmup.")
+
     return {
+        "best_epoch": best_epoch,
         "best_val_loss": best_val_loss,
         "history": history,
         "best_ckpt": str(ckpt_dir / "dcgan_best.pth"),

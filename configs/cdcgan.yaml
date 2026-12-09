@@ -5,14 +5,14 @@ model:
   latent_dim: 100
   embed_dim: 32
   ngf: 64
-  ndf: 32
+  ndf: 64
   label_smoothing: 0.1
 
 train:
   epochs: 30
   lr: 2.0e-4
   lr_g: 2.0e-4
-  lr_d: 1.0e-4
+  lr_d: 5.0e-5
   beta1: 0.5
   beta2: 0.999
   d_steps: 1
