@@ -1,0 +1,23 @@
+{
+  "model": "cdcgan",
+  "seed": 42,
+  "num_params": 1870784,
+  "checkpoint_path": "checkpoints/cdcgan_best.pth",
+  "checkpoint_size_mb": 21.45,
+  "train_log_path": "outputs/cdcgan_train_log.json",
+  "completed_epochs": 30,
+  "total_time_sec": 331.83,
+  "avg_epoch_sec": 11.0,
+  "device": "cuda",
+  "speed_n_images": 1024,
+  "batch_size": 128,
+  "total_gen_time_sec": 0.1021,
+  "images_per_sec": 10033.2941,
+  "sec_per_image": 0.0001,
+  "peak_vram_mb": 32.9,
+  "lpips_diversity": 0.387731,
+  "lpips_std": 0.112859,
+  "lpips_n_images": 1000,
+  "lpips_n_pairs": 2000,
+  "lpips_net": "alex"
+}

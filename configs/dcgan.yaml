@@ -4,13 +4,16 @@ model:
   latent_dim: 100
   ngf: 64
   ndf: 64
-  label_smoothing: 0.0
+  label_smoothing: 0.1
 train:
   epochs: 30
   lr: 2.0e-4
+  lr_g: 2.0e-4
+  lr_d: 5.0e-5
   beta1: 0.5
   beta2: 0.999
   d_steps: 1
   g_steps: 1
+  grad_clip: 0.0
   sample_every: 5
   n_preview: 16
