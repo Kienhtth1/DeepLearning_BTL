@@ -14,7 +14,7 @@
 - [x] Config YAML kế thừa (`base.yaml` → `vae/dcgan/ddpm.yaml`), override từ dòng lệnh
 - [x] Giao diện chung `GenerativeModel` cho 3 mô hình
 - [x] `notebooks/01_data_exploration.ipynb`, `tests/test_data_loader.py`
-- [ ] **Cả nhóm chốt dataset chính** (đề xuất: Fashion-MNIST làm chính vì DDPM train kịp trên Colab; CelebA 64 nếu còn GPU)
+- [x] **Cả nhóm chốt dataset chính** (đề xuất: Fashion-MNIST làm chính vì DDPM train kịp trên Colab; CelebA 64 nếu còn GPU)
 - [ ] Mỗi người chạy `python main.py data` + `pytest -q` trên máy/Colab của mình, báo OK trong nhóm
 - [ ] (Nếu làm ảnh tự thu thập) gom ảnh vào Drive chung theo cấu trúc trong `data/README.md`
 

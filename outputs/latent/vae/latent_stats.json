@@ -1,0 +1,28 @@
+{
+  "model": "vae",
+  "checkpoint": "checkpoints/vae_best.pth",
+  "n_images": 5000,
+  "latent_dim": 128,
+  "active_units": 41,
+  "dims_kl_gt_0.1": 25,
+  "total_kl_mean": 20.924,
+  "kl_per_dim_top": {
+    "6": 2.5932,
+    "83": 2.4871,
+    "115": 1.8285,
+    "79": 1.7178,
+    "10": 1.6525,
+    "49": 1.236,
+    "110": 1.0728,
+    "123": 0.8775
+  },
+  "mu_norm_mean": 3.936,
+  "sqrt_latent_dim": 11.314,
+  "figures": [
+    "interpolation_lerp_vs_slerp.png",
+    "kl_per_dim.png",
+    "latent_pca.png",
+    "latent_tsne.png",
+    "traversal.png"
+  ]
+}

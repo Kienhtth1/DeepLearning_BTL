@@ -15,7 +15,6 @@ data/custom/*
 !data/**/.gitkeep
 checkpoints/*
 !checkpoints/.gitkeep
-outputs/*
 !outputs/.gitkeep
 !outputs/data_samples/
 wandb/
