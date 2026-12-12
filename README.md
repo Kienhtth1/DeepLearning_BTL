@@ -17,12 +17,13 @@ Cài đặt **VAE**, **DCGAN** và **DDPM (bản nhỏ)** trên cùng một tậ
 |---|---|---|---|---|---|
 | VAE | VAE | 64,65 | 0,339 | ~44.800 ảnh/s | 1,12M |
 | CVAE | VAE (có điều kiện) | 55,50 | 0,356 | ~44.000 ảnh/s | 1,14M |
-| DCGAN | GAN | 52,66 | - | - | 1,73M (G + D) |
-| CDCGAN | GAN (có điều kiện) | 40,73 | - | - | 1,38M (G + D) |
+| DCGAN | GAN | 38,39 | 0,385 | ~11.300 ảnh/s | 1,73M (G + D), G = 1,07M |
+| CDCGAN | GAN (có điều kiện) | 34,80 | 0,388 | ~10.000 ảnh/s | 1,87M (G + D), G = 1,20M |
 | DDPM | Diffusion | **9,78** | **0,391** | ~1 ảnh/s (1.000 bước) | 6,14M |
 
-- **Chất lượng:** DDPM > CDCGAN > DCGAN > CVAE > VAE. Đổi lại, DDPM sinh chậm hơn VAE khoảng 45.000 lần.
-- **Thêm nhãn lớp** giúp cả VAE (FID giảm 14%) lẫn GAN (giảm 23%) gần như không tốn thêm chi phí.
+- **Chất lượng:** DDPM > CDCGAN > DCGAN > CVAE > VAE. Đổi lại, DDPM sinh chậm hơn GAN khoảng 11.000 lần và chậm hơn VAE khoảng 45.000 lần.
+- **Độ đa dạng:** GAN (0,385-0,388) gần bằng DDPM (0,391), không có dấu hiệu mode collapse; VAE thấp nhất.
+- **Thêm nhãn lớp** giúp cả VAE (FID giảm 14%) lẫn GAN (giảm 9%) gần như không tốn thêm chi phí.
 - Bảng đầy đủ, biểu đồ và ảnh so sánh: `python -m src.evaluation.compare_all` → `outputs/comparison/`, hoặc mở [`notebooks/05_evaluation_all.ipynb`](notebooks/05_evaluation_all.ipynb).
 
 Chi tiết từng phase và checklist: [`docs/PHASE_PLAN.md`](docs/PHASE_PLAN.md) · Quy trình làm việc nhóm: [`docs/CONTRIBUTING.md`](docs/CONTRIBUTING.md)
