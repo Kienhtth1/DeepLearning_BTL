@@ -15,8 +15,11 @@ scikit-learn   # t-SNE (phân tích không gian ẩn VAE)
 # torch-fidelity
 lpips                       # đo độ đa dạng
 
-# Phần mở rộng LoRA Stable Diffusion
+# Phần mở rộng LoRA Stable Diffusion XL (Classic Shui-mo)
 diffusers>=0.29.0
 transformers>=4.41.0
 peft>=0.11.0
 accelerate>=0.30.0
+bitsandbytes>=0.43.0
+safetensors>=0.4.2
+pandas>=2.0.0
