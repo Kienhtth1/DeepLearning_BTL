@@ -1,7 +1,7 @@
 # Phase 1-2 (bắt buộc)
 torch>=2.1
 torchvision>=0.16
-numpy
+numpy>=2.0
 pillow
 pyyaml
 tqdm
@@ -23,3 +23,6 @@ accelerate>=0.30.0
 bitsandbytes>=0.43.0
 safetensors>=0.4.2
 pandas>=2.0.0
+nbformat>=5.10
+ipython
+ipykernel

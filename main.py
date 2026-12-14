@@ -177,20 +177,9 @@ def _load_model_from_checkpoint(
         model.eval()
         return model
 
-    if model_name == "vae":
-        from src.models.vae import VAE
-        if "model_config" in ckpt:
-            m_cfg = ckpt["model_config"]
-        else:
-            _, info = get_dataloader_from_config(cfg, split="val")
-            model_cfg = cfg.get("model", {})
-            m_cfg = {
-                "channels": info.channels,
-                "image_size": info.image_size,
-                "latent_dim": int(model_cfg.get("latent_dim", 64)),
-            }
-        model = VAE(**m_cfg).to(device)
-        model.load_state_dict(ckpt["model_state_dict"])
+    if model_name in ("vae", "cvae"):
+        from src.training.train_vae import load_vae
+        model, _ = load_vae(ckpt_file, device)
         model.eval()
         return model
 
@@ -234,6 +223,7 @@ def _run_evaluate_fid(
     if evaluate_all:
         candidates = [
             ("vae", ckpt_dir / "vae_best.pth"),
+            ("cvae", ckpt_dir / "cvae_best.pth"),
             ("dcgan", ckpt_dir / "dcgan_best.pth"),
             ("cdcgan", ckpt_dir / "cdcgan_best.pth"),
             ("ddpm", ckpt_dir / "ddpm_best.pth"),
@@ -254,6 +244,7 @@ def _run_evaluate_fid(
     num_workers = int(cfg.get("data", {}).get("num_workers", 2))
 
     for m_name, target_ckpt in targets:
+        set_seed(seed)
         print(f"\n[FID Evaluate] Đang đánh giá '{m_name.upper()}' từ checkpoint: {target_ckpt}")
         model = _load_model_from_checkpoint(m_name, target_ckpt, cfg, device)
         fid = evaluate_model_fid(
