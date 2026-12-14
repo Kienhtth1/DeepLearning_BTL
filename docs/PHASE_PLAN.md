@@ -32,7 +32,7 @@ Chung: lưu checkpoint `checkpoints/<model>/epoch_XX.pth` (đẩy lên Drive), l
 
 - `src/evaluation/fid_score.py` - FID so với `data/processed/<tag>/fid_real/` (torchmetrics hoặc torch-fidelity; ảnh xám nhân 3 kênh)
 - `src/evaluation/benchmark.py` - ảnh/giây khi sinh, số tham số, độ đa dạng (LPIPS giữa các cặp ảnh sinh)
-- Mở rộng: nội suy không gian ẩn (VAE/GAN), CGAN / conditional DDPM theo nhãn lớp, LoRA Stable Diffusion theo phong cách tranh dân gian
+- Mở rộng: nội suy không gian ẩn (VAE/GAN), CGAN / conditional DDPM theo nhãn lớp, LoRA Stable Diffusion XL theo phong cách tranh phong cảnh thủy mặc
 
 ## Phase 4 - Đánh giá trực diện & code freeze (28/11 - 30/11)
 

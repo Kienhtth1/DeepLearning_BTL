@@ -33,16 +33,14 @@ Tiền xử lý: crop giữa 140×140 (bỏ nền) → resize 64×64, lật ngan
 
 > Train DDPM trên CelebA đầy đủ rất tốn GPU. Có thể dùng `--set data.subset_size=50000`.
 
-## 3. Ảnh tự thu thập (tranh dân gian / trang phục truyền thống)
+## 3. Ảnh tự thu thập (tranh phong cảnh thủy mặc / trang phục truyền thống)
 
 ```
-data/custom/tranh_dan_gian/
-├── dong_ho/        # mỗi thư mục con = 1 lớp (nếu muốn conditional)
-├── hang_trong/
-└── kim_hoang/
+data/custom/chinese_landscape_paintings/
+└── train/          # ảnh tranh phong cảnh thủy mặc (CLAP); bản lọc sạch đặt tại CLAP_Classic_ShuiMo_Cleaned/
 ```
 ```bash
-python main.py data --set data.name=custom data.custom_subdir=tranh_dan_gian data.image_size=64
+python main.py data --set data.name=custom data.custom_subdir=chinese_landscape_paintings data.image_size=64
 ```
 Ảnh hỏng hoặc cạnh < 32px sẽ tự bị loại. Chia train 90% / val 10% cố định theo seed.
 Nên có **≥ 2.000 ảnh** để GAN/Diffusion học được; nếu ít hơn thì dùng cho phần mở rộng LoRA.

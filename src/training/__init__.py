@@ -1,12 +1,20 @@
 from .train_ddpm import EMA, ema_scope, train_ddpm
 from .train_vae import load_vae, train_vae
 from .train_lora_sd import (
-    DongHoStyleDataset,
-    build_lora_transform,
+    BucketBatchSampler,
+    ClassicShuiMoDataset,
+    compute_min_snr_weights,
+    compute_sdxl_bucket,
+    cosine_warmup_lambda,
     create_comparison_grid,
+    format_shuimo_prompt,
     generate_eval_comparison,
+    load_strict_yaml,
     plot_lora_loss_curve,
+    preprocess_sdxl_image,
+    split_artwork_aware,
     train_lora_sd,
+    validate_shuimo_metadata,
 )
 
 __all__ = [
@@ -15,10 +23,18 @@ __all__ = [
     "ema_scope",
     "train_vae",
     "load_vae",
-    "DongHoStyleDataset",
-    "build_lora_transform",
+    "BucketBatchSampler",
+    "ClassicShuiMoDataset",
+    "compute_min_snr_weights",
+    "compute_sdxl_bucket",
+    "cosine_warmup_lambda",
     "create_comparison_grid",
+    "format_shuimo_prompt",
     "generate_eval_comparison",
+    "load_strict_yaml",
     "plot_lora_loss_curve",
+    "preprocess_sdxl_image",
+    "split_artwork_aware",
     "train_lora_sd",
+    "validate_shuimo_metadata",
 ]

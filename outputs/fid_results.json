@@ -4,13 +4,13 @@
     "checkpoint": "checkpoints\\dcgan_best.pth",
     "n_samples": 10000,
     "num_params": 1728128,
-    "fid": 52.6633
+    "fid": 38.389
   },
   {
     "model": "cdcgan",
     "checkpoint": "checkpoints\\cdcgan_best.pth",
     "n_samples": 10000,
-    "num_params": 1375808,
-    "fid": 40.7312
+    "num_params": 1870784,
+    "fid": 34.7982
   }
 ]

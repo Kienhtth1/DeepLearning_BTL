@@ -5,8 +5,7 @@
 
 - Tốc độ sinh, chi phí, độ đa dạng LPIPS: `benchmark_model` (TV3), cùng tham số đo với VAE/DDPM
   (1.000 ảnh, 2.000 cặp LPIPS AlexNet, batch 128).
-- FID: mặc định lấy lại từ outputs/fid_results.json (TV2 đã tính 10.000 ảnh), thêm `--fid` để tính lại.
-
+- FID           : `src.evaluation.fid_score`
 Kết quả: outputs/<model>_benchmark.json và outputs/<model>_eval.json (cùng định dạng với VAE/DDPM).
 """
 from __future__ import annotations

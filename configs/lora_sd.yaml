@@ -1,54 +1,114 @@
-_base_: base.yaml
+# ==============================================================================
+# Classic Shui-mo Style LoRA Training Configuration — SDXL Base 1.0 (Kaggle GPU)
+# Consumed 1-to-1 by: notebooks/04b_lora_sd.ipynb
+# Previous backup: backups/pre_sdxl_shuimo_refactor/lora_sd.yaml.bak
+# ==============================================================================
 
-seed: 42
-
-data:
-  name: custom
-  custom_subdir: tranh_dan_gian
-  resolution: 512
-  center_crop: false
-  resize_mode: "bucket"
-  min_size: 256
-  random_flip: true
-  captions_file: "configs/dong_ho_captions.json"
-
-model:
-  name: lora_sd
-  pretrained_model: "stable-diffusion-v1-5/stable-diffusion-v1-5"
-
-lora:
-  rank: 8
-  alpha: 8
-  dropout: 0.05
-  target_modules: ["to_q", "to_k", "to_v", "to_out.0"]
-
-train:
-  mixed_precision: "fp16"
-  gradient_checkpointing: true
-  batch_size: 1
-  gradient_accumulation_steps: 4
-  lr: 1.0e-4
-  weight_decay: 1.0e-2
-  max_grad_norm: 1.0
-  lr_scheduler: "cosine"
-  warmup_steps: 40
-  max_train_steps: 400
-  min_snr_gamma: 5.0
-  noise_offset: 0.0
-  log_every: 20
-  save_every: 200
+project:
+  name: "Classic_ShuiMo_LoRA"
+  trigger_word: "classic_shuimo"
   seed: 42
 
-prompt:
-  base_prompt: "dongho style, traditional Vietnamese Dong Ho folk woodblock painting, bold black outlines, flat natural mineral colors, do paper texture"
-  negative_prompt: "photorealistic, 3d render, blurry, modern photo, watermark, signature, calligraphy text, frame, border, low quality, bad anatomy, deformed, distorted face, ugly face, headless, missing head, extra limbs, mutated hands, cropped"
-  eval_prompts:
-    - "dongho style, a rooster and hens in a village yard, traditional Vietnamese folk woodblock painting"
-    - "dongho style, a fat cat sitting near lotus flowers, traditional Vietnamese folk woodblock painting"
-    - "dongho style, a peaceful Vietnamese countryside festival with children playing, traditional Vietnamese folk woodblock painting"
-    - "dongho style, a buffalo boy playing flute under a bamboo tree, traditional Vietnamese folk woodblock painting"
+model:
+  base_model_id: "stabilityai/stable-diffusion-xl-base-1.0"
+  local_model_path: null         # Optional: /kaggle/input/<mounted-sdxl-dir> for offline Kaggle runs
+  revision: null
+  variant: "fp16"                # Uses FP16 weights if present on Hub/local dir; auto-falls back if absent
+  train_text_encoder: false      # Keep both SDXL CLIP text encoders strictly frozen
+  vae_fp32_upcast: true          # Upcast SDXL VAE to FP32 during encode/decode to prevent FP16 NaN latents
 
-inference:
+lora:
+  rank: 16
+  alpha: 8
+  dropout: 0.0
+  target_modules:
+    - "to_q"
+    - "to_k"
+    - "to_v"
+    - "to_out.0"
+  init_lora_weights: "gaussian"
+
+dataset:
+  dataset_root_kaggle: null      # Auto-detected under /kaggle/input/ when null; or set explicit /kaggle/input/<slug>
+  dataset_root_local: "CLAP_Classic_ShuiMo_Cleaned"
+  metadata_csv: "metadata/caption_audit_metadata.csv"
+  images_dir: "accepted/images"
+  captions_dir: "normalized/captions"
+  scroll_groups_json: "metadata/scroll_dedup_decisions.json"
+  exclude_image_ids:
+    - "CLAP_00415"
+    - "CLAP_01253"
+    - "CLAP_02707"
+  expected_accepted_count: 220
+  expected_valid_count: 217
+  train_ratio: 0.90
+  val_ratio: 0.10
+  split_seed: 42
+
+preprocessing:
+  resolution: 1024
+  aspect_ratio_bucketing: true
+  bucket_step: 64
+  bucket_min_dim: 512
+  bucket_max_dim: 1536
+  allow_upscale: true            # Verified CLAP images are 512x512; preserve aspect ratio via Lanczos upscale
+  random_horizontal_flip: false  # Disabled to avoid mirroring Chinese calligraphy and seals backwards
+
+training:
+  train_batch_size: 1
+  gradient_accumulation_steps: 1
+  learning_rate: 5.0e-5
+  optimizer: "adamw_8bit"        # Uses bitsandbytes.optim.AdamW8bit (requires bitsandbytes on CUDA)
+  adam_beta1: 0.9
+  adam_beta2: 0.999
+  adam_epsilon: 1.0e-8
+  weight_decay: 1.0e-2
+  lr_scheduler: "cosine"
+  warmup_ratio: 0.05
+  max_train_steps: 1350          # Configurable starting target within 1,200-1,500 steps (~6.9 epochs on 195 train pairs)
+  mixed_precision: "fp16"
+  gradient_checkpointing: true
+  max_grad_norm: 1.0
+  min_snr_gamma: 5.0             # Stabilizes multi-timestep gradients across ink contrast & negative space
+  noise_offset: 0.03             # Subtle offset to preserve pure Xuan paper whites and deep black ink
+  dataloader_num_workers: 0
+  log_every: 25
+  val_loss_every: 150
+  save_every: 300                # Saves checkpoints at steps 300, 600, 900, 1200, and final 1350
+  resume_from_checkpoint: null   # Optional path to checkpoint_step_XXXX directory to resume an interrupted run
+
+memory:
+  cache_text_embeddings: true    # Pre-encode all captions with dual SDXL text encoders then unload both from VRAM
+  cache_latents: true            # Pre-encode all bucketed images with FP32 VAE then unload VAE from VRAM
+  use_xformers_if_available: true
+  vae_slicing: true
+  vae_tiling: true
+  min_vram_gb: 14.5              # Minimum CUDA VRAM for SDXL 1024x1024 LoRA (Kaggle T4 15-16 GB)
+
+evaluation:
+  run_base_comparison: true      # Also generate Base SDXL 1.0 reference images on identical seeds for comparison
   num_inference_steps: 30
-  guidance_scale: 7.5
-  lora_scale: 0.75
+  guidance_scale: 7.0
+  lora_scale: 1.0
+  width: 1024
+  height: 1024
+  eval_seed: 2026
+  negative_prompt: "photorealistic, photograph, 3d render, oil painting, acrylic painting, western watercolor, vivid neon colors, highly saturated colors, anime, manga, cartoon, digital illustration, modern buildings, watermark, photo frame, blurry, low quality, distorted"
+  benchmark_prompts:
+    - "classic_shuimo, traditional Chinese ink wash landscape of a small ancient temple perched on a towering misty mountain, expressive dry-brush cliff strokes, layered monochrome black and gray ink washes, drifting valley clouds"
+    - "classic_shuimo, traditional Chinese ink wash landscape of a lone fisherman in a wooden boat on a quiet river, distant misty mountain silhouettes, spacious negative space, delicate brushwork, diluted black and gray ink"
+    - "classic_shuimo, traditional Chinese ink wash landscape of a long stone bridge crossing a rushing mountain stream between rocky pine-clad banks, expressive brush strokes, layered monochromatic ink washes"
+    - "classic_shuimo, traditional Chinese ink wash landscape of a dense pine forest surrounding an ancient wooden pavilion on a rocky hillside, textured dry-brush foliage, atmospheric mist, dark and light ink contrast"
+    - "classic_shuimo, traditional Chinese ink wash painting of a lush bamboo grove beside a cascading mountain waterfall, expressive calligraphic ink strokes, soft wet ink diffusion, monochromatic ink tones"
+    - "classic_shuimo, traditional Chinese ink wash landscape of a narrow path winding through distant overlapping mountain peaks, drifting mist, layered spatial depth, delicate brushwork and soft gray ink washes"
+    - "classic_shuimo, traditional Chinese ink wash landscape of a solitary robed scholar sitting beside a quiet mountain stream beneath gnarled pine trees, tranquil asymmetrical composition, subtle monochromatic ink gradients"
+    - "classic_shuimo, traditional Chinese ink wash winter landscape of a snowy mountain range with delicate ink-brushed pine trees clinging to rocky ridges, bright untouched Xuan paper snow, strong dark-light ink contrast"
+    - "classic_shuimo, traditional Chinese ink wash landscape of a distant mountain village with tiled roofs surrounded by swirling valley mist and sheer cliffs, layered atmospheric ink washes, fine brushwork"
+    - "classic_shuimo, minimalist Chinese ink wash landscape of distant mountain silhouettes above calm open water with extensive spacious negative space, sparse composition, soft diluted gray ink washes on Xuan paper texture"
+
+output:
+  kaggle_output_dir: "/kaggle/working/Classic_ShuiMo_LoRA"
+  local_output_dir: "outputs/Classic_ShuiMo_LoRA"
+  final_lora_filename: "Classic_ShuiMo_LoRA.safetensors"
+  selected_checkpoint: "auto"    # 'auto' selects lowest held-out val loss; override e.g. 'step_0900' after visual review
+  cleanup_temp_checkpoints: true # Removes heavy temporary training_state.pt & unselected checkpoints after verified export

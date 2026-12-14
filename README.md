@@ -115,5 +115,5 @@ python main.py data --set data.subset_size=2000 --skip-fid
 | Họ tên | Phụ trách chính |
 |---|---|
 | _Trần Trung Kiên_ | Dữ liệu (Phase 1) · VAE |
-| _(điền tên)_ | DCGAN |
-| _(điền tên)_ | DDPM |
+| _Vũ Tuấn Nghĩa_ | DCGAN · Conditional Generation · Tính điểm FID |
+| _Dương Đức Minh_ | DDPM nhỏ · Fine-tune Stable Diffusion với LoRA · Đo tốc độ sinh & chi phí tính toán |
