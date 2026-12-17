@@ -1,0 +1,22 @@
+{
+  "model": "cdcgan",
+  "checkpoint": "checkpoints\\cdcgan_best.pth",
+  "latent_dim": 100,
+  "top_sensitive_dims": {
+    "4": 0.1268,
+    "60": 0.1164,
+    "86": 0.1094,
+    "44": 0.1085,
+    "41": 0.1055,
+    "88": 0.1036,
+    "9": 0.1032,
+    "7": 0.1024
+  },
+  "figures": [
+    "class_grid.png",
+    "class_interpolation.png",
+    "class_swap.png",
+    "interpolation_lerp_vs_slerp.png",
+    "traversal.png"
+  ]
+}

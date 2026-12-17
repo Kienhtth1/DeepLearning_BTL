@@ -256,6 +256,8 @@ def _run_evaluate_fid(
             num_workers=num_workers,
             cache_real_stats=True,
         )
+        if m_name in ("dcgan", "cdcgan"):
+            _save_gan_interpolations(model, m_name, cfg, device)
         print(f"  => FID ({m_name.upper()} | {n_fid} samples): {fid:.4f}")
         results.append({
             "model": m_name,
@@ -279,6 +281,45 @@ def _run_evaluate_fid(
     with open(out_json, "w", encoding="utf-8") as f:
         json.dump(results, f, indent=2, ensure_ascii=False)
     print(f"[FID Evaluate] Đã lưu bảng điểm FID tại: {out_json}")
+
+def _save_gan_interpolations(model, name: str, cfg: dict, device: torch.device) -> None:
+    from src.utils.interpolation import save_interpolation_gif
+
+    output = cfg.get("output", {})
+    out_dir = Path(output.get("sample_dir", "outputs/samples"))
+    steps = 10
+    rng = torch.Generator().manual_seed(cfg.get("seed", 42))
+    rows = 4 if name == "dcgan" else min(10, model.num_classes)
+    z1, z2 = torch.randn(2, rows, model.latent_dim, generator=rng).to(device)
+
+    def save_grid(images, stem):
+        path = save_image_grid(images, out_dir / f"{stem}.png", nrow=steps)
+        print(f"[{name}] Đã lưu {path}")
+
+    if name == "dcgan":
+        save_grid(model.interpolate(z1, z2, steps), "dcgan_interpolation")
+        if output.get("interpolation_lerp", True):
+            save_grid(model.interpolate(z1, z2, steps, method="lerp"), "dcgan_interpolation_lerp")
+        if output.get("interpolation_gif", False):
+            frames = model.interpolate(z1[0], z2[0], steps=32)
+            save_interpolation_gif(frames, out_dir / "dcgan_interpolation.gif")
+        return
+
+    labels = torch.arange(rows, device=device)
+    save_grid(model.interpolate_latent(z1, z2, labels, steps), "cdcgan_interpolation")
+    if rows < 2:
+        return
+    if cfg.get("data", {}).get("name") == "fashion_mnist" and rows == 10:
+        pairs = [(0, 2), (0, 4), (2, 4), (5, 7), (7, 9), (3, 4), (6, 0), (1, 3)]
+    else:
+        pairs = [(i, i + 1) for i in range(min(rows - 1, 8))]
+    y1, y2 = torch.tensor(pairs, device=device).unbind(1)
+    z = torch.randn(model.latent_dim, generator=rng).to(device)
+    save_grid(model.interpolate_class(z, y1, y2, steps), "cdcgan_class_interpolation")
+    if output.get("interpolation_gif", False):
+        frames = model.interpolate_class(z, y1[0], y2[0], steps=32)
+        save_interpolation_gif(frames, out_dir / "cdcgan_class_interpolation.gif")
+
 
 def _run_dcgan_sample(cfg: dict, ckpt_path: str | None = None, n_samples: int = 16) -> None:
     """Sinh ảnh từ mô hình DCGAN đã huấn luyện và lưu file dạng lưới."""
@@ -330,6 +371,7 @@ def _run_dcgan_sample(cfg: dict, ckpt_path: str | None = None, n_samples: int = 
     nrow = int(math.isqrt(n_samples)) or 4
     save_image_grid(samples, sample_out_path, nrow=nrow)
     print(f"[DCGAN Sample] Đã lưu lưới ảnh sinh thành công: {sample_out_path}")
+    _save_gan_interpolations(model, "dcgan", cfg, device)
 
 def _run_cdcgan_sample(
     cfg: dict,
@@ -399,6 +441,7 @@ def _run_cdcgan_sample(
 
     save_image_grid(samples, sample_out_path, nrow=nrow)
     print(f"[cDCGAN Sample] Đã lưu lưới ảnh sinh thành công: {sample_out_path}")
+    _save_gan_interpolations(model, "cdcgan", cfg, device)
 
 def _run_ddpm_sample(cfg: dict, ckpt_path: str | None = None, n_samples: int = 16) -> None:
     """Sinh ảnh từ mô hình DDPM đã huấn luyện và lưu file dạng lưới."""
