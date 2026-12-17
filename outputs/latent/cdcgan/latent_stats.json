@@ -1,6 +1,6 @@
 {
   "model": "cdcgan",
-  "checkpoint": "checkpoints\\cdcgan_best.pth",
+  "checkpoint": "e:\\DuAn\\DeepLearning_BTL\\checkpoints\\cdcgan_best.pth",
   "latent_dim": 100,
   "top_sensitive_dims": {
     "4": 0.1268,

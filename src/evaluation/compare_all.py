@@ -153,6 +153,7 @@ def _scatter(rows, xk, yk, xlabel, ylabel, title, path, logx=False, note=None):
         ax.annotate(r["model"], (r[xk], r[yk]), textcoords="offset points", xytext=(8, 6), fontsize=9)
     if logx:
         ax.set_xscale("log")
+        ax.margins(x=0.11, y=0.09)
     ax.set_xlabel(xlabel); ax.set_ylabel(ylabel); ax.set_title(title)
     ax.grid(True, linestyle=":", alpha=0.6)
     handles = [plt.Line2D([], [], marker="o", ls="", color=c, label=f) for f, c in FAMILY_COLOR.items()]
@@ -163,6 +164,11 @@ def _scatter(rows, xk, yk, xlabel, ylabel, title, path, logx=False, note=None):
         ax.text(0.01, -0.18, (note or "") + (f"  Chưa có số: {', '.join(missing)}" if missing else ""),
                 transform=ax.transAxes, fontsize=8, color="#6b7280")
     fig.tight_layout(); fig.savefig(path, dpi=150, bbox_inches="tight"); plt.close(fig)
+
+
+def plot_speed(rows, out):
+    _scatter(rows, "images_per_sec", "fid", "Tốc độ sinh (ảnh/giây, GPU RTX 4060, thang log)", "FID ↓",
+             "Đánh đổi chất lượng - tốc độ", out / "quality_vs_speed.png", logx=True)
 
 
 def plot_cost(rows, out):
@@ -207,8 +213,7 @@ def run(out_dir: str | Path | None = None) -> list[dict]:
     rows = collect(out_dir)
     write_tables(rows, cmp_dir)
     plot_fid(rows, cmp_dir)
-    _scatter(rows, "images_per_sec", "fid", "Tốc độ sinh (ảnh/giây, GPU T4, thang log)", "FID ↓",
-             "Đánh đổi chất lượng - tốc độ", cmp_dir / "quality_vs_speed.png", logx=True)
+    plot_speed(rows, cmp_dir)
     _scatter(rows, "lpips_diversity", "fid", "LPIPS giữa các cặp ảnh sinh (cao = đa dạng hơn)", "FID ↓",
              "Chất lượng - độ đa dạng", cmp_dir / "quality_vs_diversity.png")
     plot_cost(rows, cmp_dir)
