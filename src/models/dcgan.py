@@ -1,7 +1,7 @@
 """[Phase 2 - TV2] DCGAN (Radford et al., 2015).
 
 Kế thừa src.models.base.GenerativeModel. Gợi ý: Generator ConvTranspose+BN+ReLU, output Tanh;
-Discriminator Conv+BN+LeakyReLU(0.2); Adam lr=2e-4, betas=(0.5, 0.999).
+Discriminator Conv+SpectralNorm+LeakyReLU(0.2), Conv đầu ra không dùng SpectralNorm.
 """
 from __future__ import annotations
 
@@ -10,13 +10,18 @@ import math
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
+from torch.nn.utils.parametrize import is_parametrized
+from torch.nn.utils.parametrizations import spectral_norm
 
 from src.models.base import GenerativeModel
+from src.utils.interpolation import interpolate_vectors
 
 
 def weights_init_dcgan(module: nn.Module) -> None:
     """Khởi tạo trọng số chuẩn DCGAN (Radford et al., 2015) an toàn theo kiểu lớp."""
     if isinstance(module, (nn.Conv2d, nn.ConvTranspose2d)):
+        if is_parametrized(module, "weight"):
+            return
         nn.init.normal_(module.weight, mean=0.0, std=0.02)
         if module.bias is not None:
             nn.init.constant_(module.bias, 0.0)
@@ -99,26 +104,19 @@ class DCGANDiscriminator(nn.Module):
         self.ndf = ndf
 
         num_downsamples = int(math.log2(image_size)) - 2
-        curr_ch = ndf
-
-        # Tầng đầu tiên không dùng BatchNorm theo thiết kế DCGAN gốc
-        layers: list[nn.Module] = [
-            nn.Conv2d(channels, curr_ch, kernel_size=4, stride=2, padding=1, bias=False),
-            nn.LeakyReLU(0.2, inplace=True),
-        ]
-
-        # Các tầng downsample trung gian đưa về kích thước không gian 4x4
-        for _ in range(num_downsamples - 1):
-            next_ch = curr_ch * 2
-            layers.extend([
-                nn.Conv2d(curr_ch, next_ch, kernel_size=4, stride=2, padding=1, bias=False),
-                nn.BatchNorm2d(next_ch),
-                nn.LeakyReLU(0.2, inplace=True),
-            ])
+        layers: list[nn.Module] = []
+        curr_ch = channels
+        for i in range(num_downsamples):
+            next_ch = ndf * (2 ** i)
+            conv = nn.Conv2d(curr_ch, next_ch, kernel_size=4, stride=2, padding=1, bias=True)
+            weights_init_dcgan(conv)
+            layers.extend([spectral_norm(conv), nn.LeakyReLU(0.2, inplace=True)])
             curr_ch = next_ch
 
         # Tầng cuối: (B, curr_ch, 4, 4) -> (B, 1, 1, 1) -> logits (B,)
-        layers.append(nn.Conv2d(curr_ch, 1, kernel_size=4, stride=1, padding=0, bias=False))
+        output = nn.Conv2d(curr_ch, 1, kernel_size=4, stride=1, padding=0, bias=True)
+        weights_init_dcgan(output)
+        layers.append(output)
 
         self.net = nn.Sequential(*layers)
 
@@ -166,7 +164,6 @@ class DCGAN(GenerativeModel):
 
         # Áp dụng khởi tạo trọng số chuẩn DCGAN
         self.generator.apply(weights_init_dcgan)
-        self.discriminator.apply(weights_init_dcgan)
 
     def discriminator_loss(
         self, real_images: torch.Tensor
@@ -240,3 +237,12 @@ class DCGAN(GenerativeModel):
         z = torch.randn((n, self.latent_dim), device=device)
         imgs = self.generator(z)
         return imgs.clamp(-1.0, 1.0)
+
+    @torch.no_grad()
+    def interpolate(
+        self, z1: torch.Tensor, z2: torch.Tensor, steps: int = 10, method: str = "slerp"
+    ) -> torch.Tensor:
+        """Nội suy từng cặp nhiễu, trả về (số cặp × steps, C, H, W)."""
+        self.eval()
+        z = interpolate_vectors(z1, z2, steps, method)
+        return self.generator(z).clamp(-1, 1)

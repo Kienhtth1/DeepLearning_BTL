@@ -107,8 +107,22 @@ def write_tables(rows: list[dict], out: Path) -> None:
         w.writerow([h for _, h in COLUMNS])
         for r in rows:
             w.writerow([r.get(k, "") for k, _ in COLUMNS])
-    md = ["| " + " | ".join(h for _, h in COLUMNS) + " |", "|" + "---|" * len(COLUMNS)]
-    md += ["| " + " | ".join(_fmt(k, r.get(k)) for k, _ in COLUMNS) + " |" for r in rows]
+    scores = _load(out.parent / "conditional" / "class_consistency.json")
+
+    def class_acc(key):
+        entry = scores.get(key) if isinstance(scores, dict) else None
+        acc = entry.get("overall_acc") if isinstance(entry, dict) else None
+        return f"{acc:.2f}%" if isinstance(acc, (float, int)) and 0 <= acc <= 100 else "—"
+
+    headers = [h for _, h in COLUMNS] + ["Class Acc (%)"]
+    md = ["| " + " | ".join(headers) + " |", "|" + "---|" * len(headers)]
+    for r in rows:
+        cells = [_fmt(k, r.get(k)) for k, _ in COLUMNS]
+        cells.append(class_acc(r["key"]) if r["key"] in ("cvae", "cdcgan") else "—")
+        md.append("| " + " | ".join(cells) + " |")
+    reference = class_acc("real_test")
+    if reference != "—":
+        md += ["", f"Cùng bộ phân loại CNN đạt **{reference}** trên ảnh thật (Real Test)."]
     (out / "summary.md").write_text("\n".join(md) + "\n", encoding="utf-8")
 
 
@@ -202,8 +216,11 @@ def run(out_dir: str | Path | None = None) -> list[dict]:
                   for r in rows if r["conditional"] == "Không"],
                  cmp_dir / "samples_side_by_side.png", "Ảnh sinh ở epoch cuối - 3 mô hình cơ sở")
     by = {r["key"]: r for r in rows}
+    cdcgan_grid = out_dir / "latent" / "cdcgan" / "class_grid.png"
+    if not cdcgan_grid.is_file():
+        cdcgan_grid = _last_sample(out_dir, "cdcgan")
     side_by_side([(f"CVAE  (FID {by['cvae'].get('fid', float('nan')):.1f})", out_dir / "latent" / "cvae" / "class_grid.png"),
-                  (f"CDCGAN  (FID {by['cdcgan'].get('fid', float('nan')):.1f})", _last_sample(out_dir, "cdcgan"))],
+                  (f"CDCGAN  (FID {by['cdcgan'].get('fid', float('nan')):.1f})", cdcgan_grid)],
                  cmp_dir / "conditional_side_by_side.png", "Sinh có điều kiện theo nhãn lớp: CVAE vs CDCGAN")
     with open(cmp_dir / "summary.json", "w", encoding="utf-8") as fh:
         json.dump([{k: r.get(k) for k, _ in COLUMNS} for r in rows], fh, indent=2, ensure_ascii=False)

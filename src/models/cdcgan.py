@@ -10,6 +10,7 @@ import torch.nn.functional as F
 
 from src.models.base import GenerativeModel
 from src.models.dcgan import DCGANDiscriminator, DCGANGenerator, weights_init_dcgan
+from src.utils.interpolation import interpolate_vectors
 
 
 class ConditionalDCGANGenerator(nn.Module):
@@ -114,7 +115,6 @@ class ConditionalDCGAN(GenerativeModel):
         )
 
         self.generator.apply(weights_init_dcgan)
-        self.discriminator.apply(weights_init_dcgan)
         nn.init.normal_(self.generator.label_emb.weight, 0.0, 0.02)
         nn.init.normal_(self.discriminator.label_emb.weight, 0.0, 0.02)
 
@@ -188,3 +188,31 @@ class ConditionalDCGAN(GenerativeModel):
             if y.numel() == 1 and n > 1:
                 y = y.expand(n)
         return self.generator(z, y).clamp(-1.0, 1.0)
+
+    @torch.no_grad()
+    def interpolate_latent(
+        self, z1: torch.Tensor, z2: torch.Tensor, y: int | torch.Tensor,
+        steps: int = 10, method: str = "slerp",
+    ) -> torch.Tensor:
+        """Nội suy nhiễu với một nhãn cố định trên mỗi hàng."""
+        self.eval()
+        z = interpolate_vectors(z1, z2, steps, method)
+        labels = torch.as_tensor(y, device=z.device, dtype=torch.long).reshape(-1)
+        labels = labels.expand(z.size(0) // steps).repeat_interleave(steps)
+        return self.generator(z, labels).clamp(-1, 1)
+
+    @torch.no_grad()
+    def interpolate_class(
+        self, z: torch.Tensor, y1: int | torch.Tensor, y2: int | torch.Tensor, steps: int = 10,
+    ) -> torch.Tensor:
+        """Giữ nguyên nhiễu, nội suy tuyến tính giữa hai embedding nhãn."""
+        self.eval()
+        z = z.reshape(-1, self.latent_dim)
+        y1 = torch.as_tensor(y1, device=z.device, dtype=torch.long).reshape(-1)
+        y2 = torch.as_tensor(y2, device=z.device, dtype=torch.long).reshape(-1)
+        rows = max(z.size(0), y1.numel(), y2.numel())
+        emb1 = self.generator.label_emb(y1.expand(rows))
+        emb2 = self.generator.label_emb(y2.expand(rows))
+        embeddings = interpolate_vectors(emb1, emb2, steps, "lerp")
+        noise = z.expand(rows, -1).repeat_interleave(steps, dim=0)
+        return self.generator.net(torch.cat([noise, embeddings], dim=1)).clamp(-1, 1)
