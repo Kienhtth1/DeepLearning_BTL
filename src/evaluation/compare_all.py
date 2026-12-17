@@ -72,8 +72,8 @@ def collect(out_dir: Path) -> list[dict]:
             r.setdefault("num_params", fid_rows[key].get("num_params"))
         if "sec_per_image" not in r and r.get("images_per_sec"):
             r["sec_per_image"] = 1.0 / r["images_per_sec"]
-        if r.get("generator_params") is None and family != "GAN":
-            r["generator_params"] = r.get("num_params")   # VAE: decoder < tổng, nhưng giữ tổng cho đơn giản
+        if r.get("generator_params") is None and key == "ddpm":
+            r["generator_params"] = r.get("num_params")
         r["train_device"] = log.get("device", "-")
         r["eval_device"] = ev.get("device", bench.get("device", "-"))
         r["model"], r["family"] = label, family
@@ -229,7 +229,7 @@ def run(out_dir: str | Path | None = None) -> list[dict]:
                  cmp_dir / "conditional_side_by_side.png", "Sinh có điều kiện theo nhãn lớp: CVAE vs CDCGAN")
     with open(cmp_dir / "summary.json", "w", encoding="utf-8") as fh:
         json.dump([{k: r.get(k) for k, _ in COLUMNS} for r in rows], fh, indent=2, ensure_ascii=False)
-    missing = {r["model"]: [h for k, h in COLUMNS[3:8] if r.get(k) is None] for r in rows}
+    missing = {r["model"]: [h for k, h in COLUMNS[3:10] if r.get(k) is None] for r in rows}
     missing = {m: v for m, v in missing.items() if v}
     print((cmp_dir / "summary.md").read_text(encoding="utf-8"))
     print(f"[Compare] Đã lưu bảng và hình vào {cmp_dir}")
