@@ -88,6 +88,7 @@ def evaluate_vae(
     out_dir: str | Path | None = None,
     data_root: str | Path | None = None,
 ) -> dict[str, Any]:
+    from src.evaluation.benchmark import count_generator_params
     from src.training.train_vae import load_vae
 
     device = torch.device(device) if device is not None else get_device()
@@ -111,7 +112,8 @@ def evaluate_vae(
     real_dir = Path(real_dir)
 
     result: dict[str, Any] = {"model": name, "checkpoint": str(ckpt_path), "epoch": ckpt.get("epoch"),
-                              "dataset": ds_name, "device": str(device)}
+                              "dataset": ds_name, "device": str(device),
+                              "generator_params": count_generator_params(model)}
     print(f"[Eval {name}] {ckpt_path} | epoch {ckpt.get('epoch')} | {device}")
 
     result.update(test_elbo(model, test_loader, device))

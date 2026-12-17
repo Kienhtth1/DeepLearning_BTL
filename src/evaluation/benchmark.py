@@ -18,6 +18,7 @@ import torch
 import torch.nn.functional as F
 
 from src.models.base import GenerativeModel
+from src.models.vae import VAE
 from src.utils import ROOT_DIR, get_device, load_config, set_seed
 
 
@@ -126,6 +127,13 @@ def _find_default_checkpoint(model_name: str) -> Path | None:
     return None
 
 
+def count_generator_params(model: GenerativeModel) -> int:
+    if isinstance(model, VAE):
+        return sum(p.numel() for layer in (model.fc_dec, model.decoder) for p in layer.parameters())
+    generator = getattr(model, "generator", model)
+    return sum(p.numel() for p in generator.parameters())
+
+
 def measure_model_cost(
     model: GenerativeModel,
     model_name: str | None = None,
@@ -190,6 +198,7 @@ def measure_model_cost(
 
     return {
         "num_params": num_params,
+        "generator_params": count_generator_params(model),
         "checkpoint_path": ckpt_str,
         "checkpoint_size_mb": checkpoint_size_mb,
         "train_log_path": log_str,
