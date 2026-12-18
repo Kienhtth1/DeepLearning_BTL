@@ -207,7 +207,7 @@ def _find_lora_path() -> Path:
         Path.cwd() / LORA_FALLBACK_FILENAME,
         here.parent / "checkpoints" / "lora_sd" / LORA_FILENAME,
         here.parent / "checkpoints" / "lora_sd" / LORA_FALLBACK_FILENAME,
-        here.parent / "outputs" / "Classic_ShuiMo_DoRA_v2" / LORA_FALLBACK_FILENAME,
+        here.parent / "outputs" / "Classic_ShuiMo_LoRA" / LORA_FALLBACK_FILENAME,
     ]
     for p in candidates:
         if p.is_file():
