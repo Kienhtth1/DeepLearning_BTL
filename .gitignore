@@ -22,6 +22,8 @@ runs/
 *.pth
 *.pt
 *.ckpt
+*.safetensors
+CLAP_Classic_ShuiMo_Cleaned/
 
 # IDE / OS
 .vscode/

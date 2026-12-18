@@ -69,16 +69,17 @@ DeepLearning_BTL/
 │   └── utils/common.py       
 ├── hf_space/                  
 ├── notebooks/
-│   ├── 01_data_exploration.ipynb   
-│   ├── 02_vae.ipynb 02b_vae_phase3.ipynb 04_ddpm.ipynb 04b_lora_sd.ipynb
-│   └── 05_evaluation_all.ipynb     
-├── tests/                     
-├── data/                      
-├── checkpoints/               
-├── outputs/                   
-├── docs/                      
-├── report/                    
-└── slides/                    
+│   ├── 01_data_exploration.ipynb
+│   ├── 02_vae.ipynb 02b_vae_phase3.ipynb
+│   ├── 03_dcgan.ipynb 03b_cdcgan.ipynb
+│   ├── 04_ddpm.ipynb 04b_lora_sd.ipynb
+│   └── 05_evaluation_all.ipynb
+├── scripts/
+├── tests/
+├── data/
+├── checkpoints/
+├── outputs/
+└── docs/
 ```
 
 ## Quy ước chung
