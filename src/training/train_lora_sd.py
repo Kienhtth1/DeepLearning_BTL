@@ -19,10 +19,12 @@ from __future__ import annotations
 
 import argparse
 import gc
+import inspect
 import json
 import math
 import os
 import random
+import re
 import shutil
 import textwrap
 import time
@@ -211,6 +213,186 @@ class BucketBatchSampler:
 
     def __len__(self) -> int:
         return sum(math.ceil(len(v) / self.batch_size) for v in self.groups.values())
+
+
+DEFAULT_RARE_SUBJECT_KEYWORDS: tuple[str, ...] = (
+    "temple",
+    "pagoda",
+    "pavilion",
+    "monastery",
+    "shrine",
+    "boat",
+    "fisherman",
+    "bridge",
+    "scholar",
+    "figure",
+    "person",
+    "monk",
+    "traveler",
+    "crane",
+    "bird",
+    "village",
+    "house",
+    "hut",
+    "dwelling",
+    "courtyard",
+    "waterfall",
+    "bamboo",
+    "snow",
+    "winter",
+)
+
+
+def compute_subject_sample_weights(
+    captions: Sequence[str],
+    rare_keywords: Sequence[str] = DEFAULT_RARE_SUBJECT_KEYWORDS,
+    rare_weight: float = 2.0,
+) -> tuple[list[float], dict[str, Any]]:
+    """Assign higher sampling weight to captions containing underrepresented non-cliff subjects."""
+    eff_weight = max(1.0, float(rare_weight))
+    kw_patterns = [re.compile(rf"\b{re.escape(k.strip().lower())}\w*\b") for k in rare_keywords if k.strip()]
+    weights: list[float] = []
+    rare_count = 0
+    matched_terms: Counter[str] = Counter()
+
+    for cap in captions:
+        low = str(cap or "").lower()
+        hits = [kw for kw, pat in zip(rare_keywords, kw_patterns) if pat.search(low)]
+        if hits:
+            weights.append(eff_weight)
+            rare_count += 1
+            for h in hits:
+                matched_terms[h] += 1
+        else:
+            weights.append(1.0)
+
+    total = len(captions)
+    summary = {
+        "total_samples": total,
+        "rare_subject_samples": rare_count,
+        "common_landscape_samples": total - rare_count,
+        "rare_weight": eff_weight,
+        "top_rare_terms": dict(matched_terms.most_common(10)),
+    }
+    return weights, summary
+
+
+class WeightedBucketBatchSampler:
+    """Aspect-ratio bucket sampler that oversamples underrepresented subjects without bucket mismatch."""
+
+    def __init__(
+        self,
+        buckets: Sequence[tuple[int, int]],
+        sample_weights: Sequence[float],
+        batch_size: int,
+        shuffle: bool = True,
+        generator: torch.Generator | None = None,
+    ):
+        if len(buckets) != len(sample_weights):
+            raise ValueError("buckets and sample_weights must have equal length.")
+        self.batch_size = max(1, int(batch_size))
+        self.shuffle = shuffle
+        self.generator = generator
+        self.groups: dict[tuple[int, int], list[tuple[int, float]]] = {}
+        for idx, (b, w) in enumerate(zip(buckets, sample_weights)):
+            self.groups.setdefault(tuple(b), []).append((idx, max(0.01, float(w))))
+
+    def _expanded_group_indices(self, items: list[tuple[int, float]]) -> list[int]:
+        expanded: list[int] = []
+        for idx, w in items:
+            whole = int(math.floor(w))
+            frac = w - whole
+            expanded.extend([idx] * whole)
+            if frac > 1e-6:
+                u = float(torch.rand((), generator=self.generator).item())
+                if u < frac:
+                    expanded.append(idx)
+        return expanded or [items[0][0]]
+
+    def __iter__(self):
+        batches: list[list[int]] = []
+        for items in self.groups.values():
+            perm = self._expanded_group_indices(items)
+            if self.shuffle and len(perm) > 1:
+                order = torch.randperm(len(perm), generator=self.generator).tolist()
+                perm = [perm[i] for i in order]
+            for start in range(0, len(perm), self.batch_size):
+                batches.append(perm[start : start + self.batch_size])
+        if self.shuffle and len(batches) > 1:
+            order = torch.randperm(len(batches), generator=self.generator).tolist()
+            batches = [batches[i] for i in order]
+        yield from batches
+
+    def __len__(self) -> int:
+        total = 0
+        for items in self.groups.values():
+            est = max(1, int(round(sum(w for _, w in items))))
+            total += math.ceil(est / self.batch_size)
+        return total
+
+
+def load_extra_shuimo_pairs(
+    extra_dirs: Sequence[str | Path],
+    trigger: str,
+    prep_cfg: dict[str, Any],
+) -> pd.DataFrame:
+    """Optionally load additional curated (image + same-stem .txt caption) Shui-mo pairs to expand dataset size."""
+    valid_exts = {".jpg", ".jpeg", ".png", ".webp"}
+    records: list[dict[str, Any]] = []
+    counter = 0
+
+    for d_item in extra_dirs:
+        d_path = resolve_project_path(d_item)
+        if not d_path.is_dir():
+            continue
+        for img_path in sorted(d_path.iterdir()):
+            if not img_path.is_file() or img_path.suffix.lower() not in valid_exts:
+                continue
+            cap_path = img_path.with_suffix(".txt")
+            if not cap_path.is_file():
+                continue
+            raw_cap = cap_path.read_text(encoding="utf-8").strip()
+            if not raw_cap:
+                continue
+            try:
+                with Image.open(img_path) as im:
+                    actual_w, actual_h = im.size
+                if actual_w <= 0 or actual_h <= 0:
+                    continue
+            except (UnidentifiedImageError, OSError):
+                continue
+
+            counter += 1
+            cap_text = format_shuimo_prompt(raw_cap, trigger=trigger)
+            bw, bh = compute_sdxl_bucket(
+                actual_w,
+                actual_h,
+                base_resolution=int(prep_cfg["resolution"]),
+                step=int(prep_cfg["bucket_step"]),
+                min_dim=int(prep_cfg["bucket_min_dim"]),
+                max_dim=int(prep_cfg["bucket_max_dim"]),
+                use_bucketing=bool(prep_cfg["aspect_ratio_bucketing"]),
+            )
+            iid = f"EXTRA_{counter:05d}"
+            records.append({
+                "image_id": iid,
+                "original_filename": img_path.name,
+                "image_path": str(img_path),
+                "caption_filename": cap_path.name,
+                "caption_path": str(cap_path),
+                "caption": cap_text,
+                "caption_word_count": len(cap_text.split()),
+                "orig_width": actual_w,
+                "orig_height": actual_h,
+                "aspect_ratio": round(actual_w / actual_h, 4),
+                "classification": "ACCEPT",
+                "duplicate_group_id": "NONE",
+                "caption_review_status": "EXTRA_CURATED",
+                "bucket_w": bw,
+                "bucket_h": bh,
+            })
+
+    return pd.DataFrame(records)
 
 
 # ==============================================================================
@@ -642,6 +824,286 @@ def create_comparison_grid(
 
 
 # ==============================================================================
+# Anti-Overfit Quantitative Evaluation: CLIP Prompt Adherence + Style Similarity
+# ==============================================================================
+def strip_trigger_for_clip(prompt: str, trigger: str = "classic_shuimo") -> str:
+    """Remove trigger token so CLIP evaluates semantic subject/scene fidelity cleanly."""
+    trig = trigger.strip().lower()
+    words = [w for w in (prompt or "").strip().split() if w.strip(",.;:").lower() != trig]
+    return " ".join(words).lstrip(", ").strip()
+
+
+def select_best_checkpoint_composite(
+    checkpoint_metrics: Sequence[dict[str, Any]],
+    prompt_weight: float = 0.55,
+    style_weight: float = 0.45,
+    base_prompt_score: float | None = None,
+    min_prompt_retention: float = 0.92,
+    overfit_penalty: float = 0.35,
+) -> tuple[str, list[dict[str, Any]]]:
+    """Select optimal LoRA checkpoint balancing CLIP prompt adherence & Shui-mo style similarity.
+
+    Applies an anti-overfit retention penalty when a checkpoint's prompt adherence drops below
+    `base_prompt_score * min_prompt_retention` (catching subject loss such as missing temples/scholars).
+    """
+    if not checkpoint_metrics:
+        raise ValueError("checkpoint_metrics must not be empty.")
+
+    rows = [dict(r) for r in checkpoint_metrics]
+    p_vals = np.array([float(r["clip_prompt_score"]) for r in rows], dtype=np.float64)
+    s_vals = np.array([float(r["style_similarity"]) for r in rows], dtype=np.float64)
+
+    def _minmax(arr: np.ndarray) -> np.ndarray:
+        lo, hi = float(arr.min()), float(arr.max())
+        if hi - lo < 1e-8:
+            return np.ones_like(arr)
+        return (arr - lo) / (hi - lo)
+
+    p_norm = _minmax(p_vals)
+    s_norm = _minmax(s_vals)
+    w_sum = max(float(prompt_weight) + float(style_weight), 1e-8)
+    wp = float(prompt_weight) / w_sum
+    ws = float(style_weight) / w_sum
+
+    threshold = (
+        float(base_prompt_score) * float(min_prompt_retention)
+        if base_prompt_score is not None and float(base_prompt_score) > 0.0
+        else None
+    )
+
+    for idx, row in enumerate(rows):
+        comp = float(wp * p_norm[idx] + ws * s_norm[idx])
+        penalized = False
+        if threshold is not None and float(row["clip_prompt_score"]) < threshold:
+            shortfall = (threshold - float(row["clip_prompt_score"])) / max(threshold, 1e-6)
+            comp -= float(overfit_penalty) * (1.0 + shortfall * 4.0)
+            penalized = True
+        row["prompt_norm"] = round(float(p_norm[idx]), 4)
+        row["style_norm"] = round(float(s_norm[idx]), 4)
+        row["overfit_flagged"] = penalized
+        row["composite_score"] = round(comp, 6)
+
+    best_row = max(rows, key=lambda r: (float(r["composite_score"]), float(r["clip_prompt_score"])))
+    return str(best_row["checkpoint"]), rows
+
+
+def plot_checkpoint_quality_chart(
+    metrics_rows: Sequence[dict[str, Any]],
+    save_path: str | Path,
+    base_metrics: dict[str, Any] | None = None,
+) -> Path:
+    """Plot CLIP Prompt Adherence, Shui-mo Style Similarity, and Composite Score across checkpoints."""
+    if not metrics_rows:
+        raise ValueError("metrics_rows must not be empty.")
+
+    names = [str(r["checkpoint"]) for r in metrics_rows]
+    x = np.arange(len(names))
+    p_scores = [float(r["clip_prompt_score"]) for r in metrics_rows]
+    s_scores = [float(r["style_similarity"]) for r in metrics_rows]
+    c_scores = [float(r.get("composite_score", 0.0)) for r in metrics_rows]
+
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12.5, 4.6))
+    ax1.plot(x, p_scores, "o-", color="#1d4ed8", linewidth=2.2, markersize=6, label="Prompt Adherence (CLIP)")
+    ax1.plot(x, s_scores, "s-", color="#15803d", linewidth=2.2, markersize=6, label="Shui-mo Style Similarity")
+    if base_metrics is not None:
+        if "clip_prompt_score" in base_metrics:
+            ax1.axhline(float(base_metrics["clip_prompt_score"]), color="#1d4ed8", linestyle="--", alpha=0.5, label="Base SDXL Prompt")
+        if "style_similarity" in base_metrics:
+            ax1.axhline(float(base_metrics["style_similarity"]), color="#15803d", linestyle=":", alpha=0.5, label="Base SDXL Style")
+    ax1.set_xticks(x)
+    ax1.set_xticklabels(names, rotation=20)
+    ax1.set_ylabel("Cosine Similarity")
+    ax1.set_title("Prompt Fidelity vs. Shui-mo Style Across Checkpoints")
+    ax1.grid(True, linestyle=":", alpha=0.6)
+    ax1.legend(fontsize=8.5)
+
+    colors = ["#b91c1c" if r.get("overfit_flagged") else "#15803d" for r in metrics_rows]
+    bars = ax2.bar(x, c_scores, color=colors, width=0.55, alpha=0.88)
+    best_idx = int(np.argmax(c_scores))
+    bars[best_idx].set_edgecolor("#111827")
+    bars[best_idx].set_linewidth(2.0)
+    ax2.set_xticks(x)
+    ax2.set_xticklabels(names, rotation=20)
+    ax2.set_ylabel("Composite Anti-Overfit Score")
+    ax2.set_title(f"Auto Checkpoint Selection (Selected: {names[best_idx]})")
+    ax2.grid(True, axis="y", linestyle=":", alpha=0.6)
+
+    plt.tight_layout()
+    out_file = Path(save_path)
+    out_file.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(out_file, dpi=150, bbox_inches="tight")
+    plt.close(fig)
+    return out_file
+
+
+@torch.no_grad()
+def compute_clip_prompt_and_style_scores(
+    generated_images: Sequence[Image.Image | str | Path],
+    prompts: Sequence[str],
+    reference_images: Sequence[Image.Image | str | Path],
+    trigger: str = "classic_shuimo",
+    clip_model_id: str = "openai/clip-vit-base-patch32",
+    device: str | torch.device | None = None,
+) -> dict[str, Any]:
+    """Compute CLIP text-image prompt adherence and CLIP image-image Shui-mo style similarity."""
+    from transformers import CLIPModel, CLIPProcessor
+
+    if not generated_images or len(generated_images) != len(prompts):
+        raise ValueError("generated_images and prompts must be non-empty and have equal length.")
+    if not reference_images:
+        raise ValueError("reference_images must not be empty.")
+
+    resolved_device = torch.device(device) if device is not None else get_device()
+    processor = CLIPProcessor.from_pretrained(clip_model_id)
+    clip_model = CLIPModel.from_pretrained(clip_model_id).to(resolved_device)
+    clip_model.eval()
+
+    def _to_pil(item: Image.Image | str | Path) -> Image.Image:
+        if isinstance(item, Image.Image):
+            return item.convert("RGB")
+        with Image.open(item) as im:
+            return im.convert("RGB")
+
+    gen_pils = [_to_pil(im) for im in generated_images]
+    ref_pils = [_to_pil(im) for im in reference_images]
+    clean_prompts = [strip_trigger_for_clip(p, trigger=trigger) for p in prompts]
+
+    def _unwrap_clip(x: Any) -> torch.Tensor:
+        if isinstance(x, torch.Tensor):
+            return x
+        if hasattr(x, "image_embeds") and x.image_embeds is not None:
+            return x.image_embeds
+        if hasattr(x, "text_embeds") and x.text_embeds is not None:
+            return x.text_embeds
+        return x.pooler_output
+
+    def _encode_images(pils: list[Image.Image], batch_sz: int = 16) -> torch.Tensor:
+        feats: list[torch.Tensor] = []
+        for s in range(0, len(pils), batch_sz):
+            inp = processor(images=pils[s : s + batch_sz], return_tensors="pt").to(resolved_device)
+            emb = _unwrap_clip(clip_model.get_image_features(**inp))
+            emb = F.normalize(emb.float(), dim=-1)
+            feats.append(emb.cpu())
+        return torch.cat(feats, dim=0)
+
+    gen_emb = _encode_images(gen_pils)
+    ref_emb = _encode_images(ref_pils)
+    ref_centroid = F.normalize(ref_emb.mean(dim=0, keepdim=True), dim=-1)
+
+    txt_inp = processor(text=clean_prompts, padding=True, truncation=True, return_tensors="pt").to(resolved_device)
+    txt_emb = F.normalize(_unwrap_clip(clip_model.get_text_features(**txt_inp)).float(), dim=-1).cpu()
+
+    per_prompt = (gen_emb * txt_emb).sum(dim=-1).tolist()
+    per_style = (gen_emb @ ref_centroid.T).squeeze(-1).tolist()
+
+    _release_cuda_memory(clip_model, processor)
+    return {
+        "clip_prompt_score": round(float(np.mean(per_prompt)), 6),
+        "style_similarity": round(float(np.mean(per_style)), 6),
+        "per_prompt_scores": [round(float(v), 5) for v in per_prompt],
+        "per_style_scores": [round(float(v), 5) for v in per_style],
+    }
+
+
+def build_prior_preservation_records(
+    prior_cfg: dict[str, Any],
+    source: str,
+    local_only: bool,
+    variant: str | None,
+    revision: str | None,
+    hf_token: str | None,
+    model_cfg: dict[str, Any],
+    prep_cfg: dict[str, Any],
+    mem_cfg: dict[str, Any],
+    out_root: Path,
+    device: torch.device,
+    seed: int,
+) -> list[dict[str, Any]]:
+    """Load or auto-generate Base SDXL 1.0 prior-preservation images to prevent subject forgetting."""
+    prior_dir = (
+        resolve_project_path(prior_cfg["prior_dir"])
+        if prior_cfg.get("prior_dir")
+        else out_root / "prior_preservation_images"
+    )
+    prior_dir.mkdir(parents=True, exist_ok=True)
+    num_prior = int(prior_cfg.get("num_prior_images", 32))
+    prior_prompts = list(prior_cfg.get("prior_prompts") or [])
+    if not prior_prompts:
+        raise ValueError("prior_preservation.enabled=True requires non-empty prior_prompts.")
+
+    res = int(prep_cfg["resolution"])
+    existing_records: list[dict[str, Any]] = []
+    for idx in range(num_prior):
+        p_img = prior_dir / f"prior_{idx + 1:04d}.png"
+        p_cap = prior_dir / f"prior_{idx + 1:04d}.txt"
+        if p_img.is_file() and p_cap.is_file():
+            existing_records.append({
+                "image_id": f"PRIOR_{idx + 1:04d}",
+                "image_path": str(p_img),
+                "caption": p_cap.read_text(encoding="utf-8").strip(),
+                "bucket_w": res,
+                "bucket_h": res,
+            })
+
+    if len(existing_records) >= num_prior:
+        return existing_records[:num_prior]
+
+    from diffusers import DPMSolverMultistepScheduler, StableDiffusionXLPipeline
+
+    pipe_dtype = torch.float16 if device.type == "cuda" else torch.float32
+    pipe = _from_pretrained_with_variant(
+        StableDiffusionXLPipeline,
+        source,
+        local_only=local_only,
+        variant=variant if pipe_dtype == torch.float16 else None,
+        revision=revision,
+        hf_token=hf_token,
+        torch_dtype=pipe_dtype,
+        use_safetensors=True,
+    )
+    pipe.scheduler = DPMSolverMultistepScheduler.from_config(pipe.scheduler.config, use_karras_sigmas=True)
+    pipe.to(device)
+    if model_cfg.get("vae_fp32_upcast", True):
+        pipe.vae.config.force_upcast = True
+    if mem_cfg.get("vae_slicing", True) and hasattr(pipe, "enable_vae_slicing"):
+        pipe.enable_vae_slicing()
+    if mem_cfg.get("vae_tiling", True) and hasattr(pipe, "enable_vae_tiling"):
+        pipe.enable_vae_tiling()
+    pipe.set_progress_bar_config(disable=True)
+
+    prior_steps = int(prior_cfg.get("num_inference_steps", 24))
+    prior_cfg_scale = float(prior_cfg.get("guidance_scale", 7.0))
+    records: list[dict[str, Any]] = []
+    with torch.inference_mode():
+        for idx in range(num_prior):
+            p_img = prior_dir / f"prior_{idx + 1:04d}.png"
+            p_cap = prior_dir / f"prior_{idx + 1:04d}.txt"
+            cap_text = str(prior_prompts[idx % len(prior_prompts)]).strip()
+            if not (p_img.is_file() and p_cap.is_file()):
+                gen = torch.Generator(device=device).manual_seed(seed + 5000 + idx)
+                im = pipe(
+                    prompt=cap_text,
+                    num_inference_steps=prior_steps,
+                    guidance_scale=prior_cfg_scale,
+                    width=res,
+                    height=res,
+                    generator=gen,
+                ).images[0]
+                im.save(p_img)
+                p_cap.write_text(cap_text + "\n", encoding="utf-8")
+            records.append({
+                "image_id": f"PRIOR_{idx + 1:04d}",
+                "image_path": str(p_img),
+                "caption": cap_text,
+                "bucket_w": res,
+                "bucket_h": res,
+            })
+
+    _release_cuda_memory(pipe)
+    return records
+
+
+# ==============================================================================
 # SDXL Base 1.0 Evaluation & Training Entrypoints
 # ==============================================================================
 def _from_pretrained_with_variant(
@@ -805,8 +1267,16 @@ def train_lora_sd(
     out_root = resolve_project_path(output_dir or cfg["output"]["local_output_dir"])
     out_root.mkdir(parents=True, exist_ok=True)
 
-    # 1. Validate metadata & exclude manual-review samples (220 -> 217)
+    # 1. Validate metadata & exclude manual-review samples (220 -> 217), optionally merge extra curated folders
     _, _, verified_df, stats = validate_shuimo_metadata(root, cfg)
+    extra_dirs = list(ds_cfg.get("extra_datasets_dirs") or [])
+    extra_count = 0
+    if extra_dirs:
+        extra_df = load_extra_shuimo_pairs(extra_dirs, trigger=str(cfg["project"]["trigger_word"]), prep_cfg=cfg["preprocessing"])
+        if len(extra_df) > 0:
+            extra_count = len(extra_df)
+            verified_df = pd.concat([verified_df, extra_df], ignore_index=True)
+
     scroll_path = root / ds_cfg["scroll_groups_json"]
     manifest_df, train_df, val_df = split_artwork_aware(
         verified_df,
@@ -814,6 +1284,21 @@ def train_lora_sd(
         val_ratio=float(ds_cfg["val_ratio"]),
         split_seed=int(ds_cfg["split_seed"]),
     )
+
+    # Optional subject-balanced oversampling diagnostics (addresses cliff/mountain dominance on small datasets)
+    rebalance_cfg = ds_cfg.get("subject_rebalance") or {}
+    rebalance_enabled = bool(rebalance_cfg.get("enabled", False))
+    rebalance_summary: dict[str, Any] = {"enabled": False}
+    train_sample_weights: list[float] | None = None
+    if rebalance_enabled:
+        rare_kws = list(rebalance_cfg.get("rare_subject_keywords") or DEFAULT_RARE_SUBJECT_KEYWORDS)
+        rare_w = float(rebalance_cfg.get("rare_subject_weight", 2.0))
+        train_sample_weights, rebalance_summary = compute_subject_sample_weights(
+            train_df["caption"].tolist(),
+            rare_keywords=rare_kws,
+            rare_weight=rare_w,
+        )
+        rebalance_summary["enabled"] = True
 
     manifest_path = out_root / "dataset_manifest.csv"
     manifest_df.to_csv(manifest_path, index=False, encoding="utf-8-sig")
@@ -828,8 +1313,14 @@ def train_lora_sd(
         "manifest_path": str(manifest_path),
         "train_images": len(train_df),
         "val_images": len(val_df),
+        "extra_images_merged": extra_count,
         "train_artwork_groups": int(train_df["artwork_group_id"].nunique()),
         "val_artwork_groups": int(val_df["artwork_group_id"].nunique()),
+        "use_dora": bool(cfg["lora"].get("use_dora", False)),
+        "caption_dropout_prob": float(cfg["training"].get("caption_dropout_prob", 0.0)),
+        "prior_preservation_enabled": bool((cfg.get("prior_preservation") or {}).get("enabled", False)),
+        "subject_rebalance": rebalance_summary,
+        "auto_select_metric": str(cfg["evaluation"].get("auto_select_metric", "val_loss")),
         **stats,
     }
     if preflight_only:
@@ -882,7 +1373,28 @@ def train_lora_sd(
     variant = model_cfg.get("variant")
     revision = model_cfg.get("revision")
 
-    # 3A. Dual CLIP Text Encoder pre-caching (strictly frozen)
+    # 3.0 Optional Prior Preservation dataset preparation (cached on disk, zero extra training VRAM)
+    prior_cfg = cfg.get("prior_preservation") or {}
+    prior_enabled = bool(prior_cfg.get("enabled", False))
+    prior_loss_weight = float(prior_cfg.get("prior_loss_weight", 0.5))
+    prior_records: list[dict[str, Any]] = []
+    if prior_enabled:
+        prior_records = build_prior_preservation_records(
+            prior_cfg=prior_cfg,
+            source=source,
+            local_only=local_only,
+            variant=variant,
+            revision=revision,
+            hf_token=hf_token,
+            model_cfg=model_cfg,
+            prep_cfg=prep_cfg,
+            mem_cfg=mem_cfg,
+            out_root=out_root,
+            device=resolved_device,
+            seed=seed,
+        )
+
+    # 3A. Dual CLIP Text Encoder pre-caching (strictly frozen; includes unconditional & prior prompts)
     tok_1 = _from_pretrained_with_variant(AutoTokenizer, source, local_only, None, revision, hf_token, subfolder="tokenizer", use_fast=False)
     tok_2 = _from_pretrained_with_variant(AutoTokenizer, source, local_only, None, revision, hf_token, subfolder="tokenizer_2", use_fast=False)
     te_1 = _from_pretrained_with_variant(CLIPTextModel, source, local_only, variant, revision, hf_token, subfolder="text_encoder", torch_dtype=weight_dtype).to(resolved_device)
@@ -892,22 +1404,29 @@ def train_lora_sd(
     te_1.eval()
     te_2.eval()
 
+    def _encode_caption_pair(cap_text: str) -> tuple[torch.Tensor, torch.Tensor]:
+        ids_1 = tok_1(cap_text, padding="max_length", max_length=tok_1.model_max_length, truncation=True, return_tensors="pt").input_ids.to(resolved_device)
+        ids_2 = tok_2(cap_text, padding="max_length", max_length=tok_2.model_max_length, truncation=True, return_tensors="pt").input_ids.to(resolved_device)
+        out_1 = te_1(ids_1, output_hidden_states=True)
+        out_2 = te_2(ids_2, output_hidden_states=True)
+        prompt_emb = torch.cat([out_1.hidden_states[-2], out_2.hidden_states[-2]], dim=-1)
+        return (
+            prompt_emb.squeeze(0).to("cpu", dtype=weight_dtype),
+            out_2[0].squeeze(0).to("cpu", dtype=weight_dtype),
+        )
+
+    caption_dropout_prob = float(tr_cfg.get("caption_dropout_prob", 0.0))
     text_cache: dict[str, tuple[torch.Tensor, torch.Tensor]] = {}
     with torch.no_grad():
         for row in manifest_df.itertuples(index=False):
-            cap = str(row.caption)
-            ids_1 = tok_1(cap, padding="max_length", max_length=tok_1.model_max_length, truncation=True, return_tensors="pt").input_ids.to(resolved_device)
-            ids_2 = tok_2(cap, padding="max_length", max_length=tok_2.model_max_length, truncation=True, return_tensors="pt").input_ids.to(resolved_device)
-            out_1 = te_1(ids_1, output_hidden_states=True)
-            out_2 = te_2(ids_2, output_hidden_states=True)
-            prompt_emb = torch.cat([out_1.hidden_states[-2], out_2.hidden_states[-2]], dim=-1)
-            text_cache[str(row.image_id)] = (
-                prompt_emb.squeeze(0).to("cpu", dtype=weight_dtype),
-                out_2[0].squeeze(0).to("cpu", dtype=weight_dtype),
-            )
+            text_cache[str(row.image_id)] = _encode_caption_pair(str(row.caption))
+        for prec in prior_records:
+            text_cache[str(prec["image_id"])] = _encode_caption_pair(str(prec["caption"]))
+        if caption_dropout_prob > 0.0:
+            text_cache["__UNCOND__"] = _encode_caption_pair("")
     _release_cuda_memory(te_1, te_2, tok_1, tok_2)
 
-    # 3B. FP32-upcast SDXL VAE latent caching
+    # 3B. FP32-upcast SDXL VAE latent caching (manifest + optional prior-preservation images)
     vae_dtype = torch.float32 if model_cfg.get("vae_fp32_upcast", True) else weight_dtype
     vae = _from_pretrained_with_variant(
         AutoencoderKL, source, local_only, None if vae_dtype == torch.float32 else variant, revision, hf_token,
@@ -922,24 +1441,31 @@ def train_lora_sd(
 
     scale_factor = float(vae.config.scaling_factor)
     latent_cache: dict[str, dict[str, Any]] = {}
+    all_image_items: list[tuple[str, str, int, int]] = [
+        (str(row.image_id), str(row.image_path), int(row.bucket_w), int(row.bucket_h))
+        for row in manifest_df.itertuples(index=False)
+    ] + [
+        (str(p["image_id"]), str(p["image_path"]), int(p["bucket_w"]), int(p["bucket_h"]))
+        for p in prior_records
+    ]
     with torch.no_grad():
-        for row in manifest_df.itertuples(index=False):
+        for iid, ipath, bw, bh in all_image_items:
             pix, orig_sz, crop_tl, tgt_sz = preprocess_sdxl_image(
-                row.image_path, int(row.bucket_w), int(row.bucket_h),
+                ipath, bw, bh,
                 allow_upscale=bool(prep_cfg["allow_upscale"]), horizontal_flip=False,
             )
             ld = vae.encode(pix.unsqueeze(0).to(resolved_device, dtype=vae_dtype)).latent_dist
             mean = ld.mean * scale_factor
             std = ld.std * scale_factor
-            assert torch.isfinite(mean).all() and torch.isfinite(std).all(), f"Non-finite latent for {row.image_id}"
-            latent_cache[str(row.image_id)] = {
+            assert torch.isfinite(mean).all() and torch.isfinite(std).all(), f"Non-finite latent for {iid}"
+            latent_cache[iid] = {
                 "mean": mean.squeeze(0).to("cpu", dtype=weight_dtype),
                 "std": std.squeeze(0).to("cpu", dtype=weight_dtype),
                 "time_ids": torch.tensor([orig_sz[0], orig_sz[1], crop_tl[0], crop_tl[1], tgt_sz[0], tgt_sz[1]], dtype=weight_dtype),
             }
     _release_cuda_memory(vae)
 
-    # 3C. Load SDXL UNet + inject LoRA
+    # 3C. Load SDXL UNet + inject LoRA / DoRA
     noise_scheduler = _from_pretrained_with_variant(DDPMScheduler, source, local_only, None, revision, hf_token, subfolder="scheduler")
     unet = _from_pretrained_with_variant(UNet2DConditionModel, source, local_only, variant, revision, hf_token, subfolder="unet", torch_dtype=weight_dtype).to(resolved_device)
     unet.requires_grad_(False)
@@ -953,13 +1479,21 @@ def train_lora_sd(
         except Exception:
             pass
 
-    unet_lora_config = LoraConfig(
-        r=int(lora_cfg["rank"]),
-        lora_alpha=int(lora_cfg["alpha"]),
-        lora_dropout=float(lora_cfg["dropout"]),
-        init_lora_weights=str(lora_cfg["init_lora_weights"]),
-        target_modules=list(lora_cfg["target_modules"]),
-    )
+    use_dora = bool(lora_cfg.get("use_dora", False))
+    use_rslora = bool(lora_cfg.get("use_rslora", False))
+    lora_kwargs: dict[str, Any] = {
+        "r": int(lora_cfg["rank"]),
+        "lora_alpha": int(lora_cfg["alpha"]),
+        "lora_dropout": float(lora_cfg["dropout"]),
+        "init_lora_weights": str(lora_cfg["init_lora_weights"]),
+        "target_modules": list(lora_cfg["target_modules"]),
+    }
+    lora_sig = inspect.signature(LoraConfig.__init__).parameters
+    if use_dora and "use_dora" in lora_sig:
+        lora_kwargs["use_dora"] = True
+    if use_rslora and "use_rslora" in lora_sig:
+        lora_kwargs["use_rslora"] = True
+    unet_lora_config = LoraConfig(**lora_kwargs)
     unet.add_adapter(unet_lora_config)
     trainable_params = []
     for p in unet.parameters():
@@ -971,10 +1505,11 @@ def train_lora_sd(
     assert 0 < trainable_count < 0.05 * total_unet_params
 
     class _CachedSplitDS(Dataset):
-        def __init__(self, split_df: pd.DataFrame, sample_noise: bool):
+        def __init__(self, split_df: pd.DataFrame, sample_noise: bool, drop_prob: float = 0.0):
             self.ids = split_df["image_id"].tolist()
             self.buckets = list(zip(split_df["bucket_w"].astype(int).tolist(), split_df["bucket_h"].astype(int).tolist()))
             self.sample_noise = sample_noise
+            self.drop_prob = max(0.0, float(drop_prob))
 
         def __len__(self) -> int:
             return len(self.ids)
@@ -983,7 +1518,10 @@ def train_lora_sd(
             iid = self.ids[idx]
             le = latent_cache[iid]
             lat = le["mean"] + le["std"] * torch.randn_like(le["mean"]) if self.sample_noise else le["mean"]
-            pe, pool = text_cache[iid]
+            if self.drop_prob > 0.0 and "__UNCOND__" in text_cache and random.random() < self.drop_prob:
+                pe, pool = text_cache["__UNCOND__"]
+            else:
+                pe, pool = text_cache[iid]
             return {"latents": lat, "prompt_embeds": pe, "pooled_prompt_embeds": pool, "time_ids": le["time_ids"]}
 
     max_steps = int(tr_cfg["max_train_steps"])
@@ -991,11 +1529,28 @@ def train_lora_sd(
     grad_accum = max(1, int(tr_cfg["gradient_accumulation_steps"]))
     batch_size = max(1, int(tr_cfg["train_batch_size"]))
 
-    tr_ds = _CachedSplitDS(train_df, sample_noise=True)
-    va_ds = _CachedSplitDS(val_df, sample_noise=False)
-    sampler = BucketBatchSampler(tr_ds.buckets, batch_size=batch_size, shuffle=True, generator=torch.Generator().manual_seed(seed))
+    tr_ds = _CachedSplitDS(train_df, sample_noise=True, drop_prob=caption_dropout_prob)
+    va_ds = _CachedSplitDS(val_df, sample_noise=False, drop_prob=0.0)
+    if rebalance_enabled and train_sample_weights is not None:
+        sampler = WeightedBucketBatchSampler(
+            tr_ds.buckets,
+            sample_weights=train_sample_weights,
+            batch_size=batch_size,
+            shuffle=True,
+            generator=torch.Generator().manual_seed(seed),
+        )
+    else:
+        sampler = BucketBatchSampler(
+            tr_ds.buckets,
+            batch_size=batch_size,
+            shuffle=True,
+            generator=torch.Generator().manual_seed(seed),
+        )
     tr_loader = DataLoader(tr_ds, batch_sampler=sampler, num_workers=int(tr_cfg["dataloader_num_workers"]), pin_memory=True)
     va_loader = DataLoader(va_ds, batch_size=1, shuffle=False, num_workers=0, pin_memory=True)
+
+    prior_ids = [str(p["image_id"]) for p in prior_records]
+    prior_rng = random.Random(seed + 777)
 
     if str(tr_cfg["optimizer"]).lower() == "adamw_8bit":
         import bitsandbytes as bnb
@@ -1130,7 +1685,40 @@ def train_lora_sd(
             else:
                 scaled.backward()
 
-            accum_loss += float(loss.detach().item())
+            # Sequential Prior Preservation micro-step (anchors Base SDXL subject priors with zero extra peak VRAM)
+            prior_loss_val = 0.0
+            if prior_enabled and prior_ids and prior_loss_weight > 0.0:
+                p_iid = prior_rng.choice(prior_ids)
+                p_le = latent_cache[p_iid]
+                p_lat = (p_le["mean"] + p_le["std"] * torch.randn_like(p_le["mean"])).unsqueeze(0).to(resolved_device, dtype=weight_dtype)
+                p_pe, p_pool = text_cache[p_iid]
+                p_noise = torch.randn_like(p_lat)
+                p_ts = torch.randint(0, noise_scheduler.config.num_train_timesteps, (1,), device=resolved_device, dtype=torch.long)
+                p_noisy = noise_scheduler.add_noise(p_lat, p_noise, p_ts)
+                if tr_cfg["gradient_checkpointing"]:
+                    p_noisy.requires_grad_(True)
+                with _make_autocast(use_fp16):
+                    p_pred = unet(
+                        p_noisy, p_ts,
+                        encoder_hidden_states=p_pe.unsqueeze(0).to(resolved_device, dtype=weight_dtype),
+                        added_cond_kwargs={
+                            "text_embeds": p_pool.unsqueeze(0).to(resolved_device, dtype=weight_dtype),
+                            "time_ids": p_le["time_ids"].unsqueeze(0).to(resolved_device, dtype=weight_dtype),
+                        },
+                    ).sample
+                    if float(tr_cfg["min_snr_gamma"]) > 0.0:
+                        p_mse = F.mse_loss(p_pred.float(), p_noise.float(), reduction="none").mean(dim=(1, 2, 3))
+                        p_loss = (p_mse * compute_min_snr_weights(noise_scheduler, p_ts, float(tr_cfg["min_snr_gamma"]))).mean()
+                    else:
+                        p_loss = F.mse_loss(p_pred.float(), p_noise.float(), reduction="mean")
+                    scaled_prior = (p_loss * prior_loss_weight) / grad_accum
+                if scaler is not None:
+                    scaler.scale(scaled_prior).backward()
+                else:
+                    scaled_prior.backward()
+                prior_loss_val = float(p_loss.detach().item())
+
+            accum_loss += float(loss.detach().item()) + prior_loss_weight * prior_loss_val
             micro_step += 1
             if micro_step % grad_accum == 0:
                 if scaler is not None:
@@ -1169,9 +1757,141 @@ def train_lora_sd(
     plot_lora_loss_curve(history, val_dir / "loss_curve.png", val_history=val_history)
     _release_cuda_memory(unet, optimizer, lr_scheduler, scaler, latent_cache, text_cache)
 
-    # 5. Select best checkpoint & export ONE verified Classic_ShuiMo_LoRA.safetensors
+    # 5. Select best checkpoint (Composite CLIP Prompt+Style anti-overfit OR val_loss) & export safetensors
     choice = str(out_cfg["selected_checkpoint"])
-    if choice.lower() == "auto" and val_history:
+    ev_cfg = cfg["evaluation"]
+    select_metric = str(ev_cfg.get("auto_select_metric", "val_loss")).lower()
+    quality_rows: list[dict[str, Any]] = []
+    base_quality: dict[str, Any] | None = None
+
+    if choice.lower() == "auto" and select_metric == "composite" and ckpt_dirs:
+        from diffusers import DPMSolverMultistepScheduler
+
+        sel_prompts = [
+            format_shuimo_prompt(p, trigger=str(cfg["project"]["trigger_word"]))
+            for p in (ev_cfg.get("selection_prompts") or ev_cfg["benchmark_prompts"][:5])
+        ]
+        sel_steps = int(ev_cfg.get("selection_inference_steps", 24))
+        sel_guidance = float(ev_cfg.get("guidance_scale", 7.0))
+        sel_lora_scale = float(ev_cfg.get("selection_lora_scale", 0.75))
+        sel_w = int(ev_cfg.get("width", 1024))
+        sel_h = int(ev_cfg.get("height", 1024))
+        sel_seed = int(ev_cfg.get("eval_seed", 2026))
+        sel_neg = str(ev_cfg.get("negative_prompt", ""))
+        clip_id = str(ev_cfg.get("clip_model_id", "openai/clip-vit-base-patch32"))
+        val_ref_paths = val_df["image_path"].tolist()
+
+        eval_pipe = _from_pretrained_with_variant(
+            StableDiffusionXLPipeline,
+            source,
+            local_only=local_only,
+            variant=variant if weight_dtype == torch.float16 else None,
+            revision=revision,
+            hf_token=hf_token,
+            torch_dtype=weight_dtype,
+            use_safetensors=True,
+        )
+        eval_pipe.scheduler = DPMSolverMultistepScheduler.from_config(eval_pipe.scheduler.config, use_karras_sigmas=True)
+        if model_cfg.get("vae_fp32_upcast", True):
+            eval_pipe.vae.config.force_upcast = True
+        if mem_cfg.get("vae_slicing", True) and hasattr(eval_pipe.vae, "enable_slicing"):
+            eval_pipe.vae.enable_slicing()
+        if mem_cfg.get("vae_tiling", True) and hasattr(eval_pipe.vae, "enable_tiling"):
+            eval_pipe.vae.enable_tiling()
+        eval_gpu_id = 1 if (resolved_device.type == "cuda" and torch.cuda.device_count() > 1) else 0
+        if resolved_device.type == "cuda":
+            try:
+                eval_pipe.to(torch.device(f"cuda:{eval_gpu_id}"))
+            except torch.cuda.OutOfMemoryError:
+                gc.collect()
+                torch.cuda.empty_cache()
+                eval_pipe.enable_model_cpu_offload(gpu_id=eval_gpu_id)
+        else:
+            eval_pipe.to(resolved_device)
+        eval_pipe.set_progress_bar_config(disable=True)
+
+        eval_img_root = out_root / "evaluation_images"
+        eval_img_root.mkdir(parents=True, exist_ok=True)
+        ckpt_generated: dict[str, list[Path]] = {}
+
+        # Generate Base SDXL reference images for prompt-retention safeguard
+        base_out_dir = eval_img_root / "base_sdxl_no_lora"
+        base_out_dir.mkdir(parents=True, exist_ok=True)
+        base_paths: list[Path] = []
+        with torch.inference_mode():
+            for idx, p_txt in enumerate(sel_prompts):
+                gen = torch.Generator(device="cpu").manual_seed(sel_seed + idx)
+                im = eval_pipe(
+                    prompt=p_txt,
+                    negative_prompt=sel_neg,
+                    num_inference_steps=sel_steps,
+                    guidance_scale=sel_guidance,
+                    width=sel_w,
+                    height=sel_h,
+                    generator=gen,
+                ).images[0]
+                p_out = base_out_dir / f"prompt_{idx + 1:02d}.png"
+                im.save(p_out)
+                base_paths.append(p_out)
+
+            for cname in sorted(ckpt_dirs.keys()):
+                c_st = ckpt_dirs[cname] / out_cfg["final_lora_filename"]
+                eval_pipe.load_lora_weights(str(c_st.parent), weight_name=c_st.name, adapter_name="shuimo")
+                eval_pipe.set_adapters(["shuimo"], adapter_weights=[sel_lora_scale])
+                c_out_dir = eval_img_root / cname
+                c_out_dir.mkdir(parents=True, exist_ok=True)
+                c_paths: list[Path] = []
+                for idx, p_txt in enumerate(sel_prompts):
+                    gen = torch.Generator(device="cpu").manual_seed(sel_seed + idx)
+                    im = eval_pipe(
+                        prompt=p_txt,
+                        negative_prompt=sel_neg,
+                        num_inference_steps=sel_steps,
+                        guidance_scale=sel_guidance,
+                        width=sel_w,
+                        height=sel_h,
+                        generator=gen,
+                    ).images[0]
+                    p_out = c_out_dir / f"prompt_{idx + 1:02d}.png"
+                    im.save(p_out)
+                    c_paths.append(p_out)
+                eval_pipe.unload_lora_weights()
+                ckpt_generated[cname] = c_paths
+
+        _release_cuda_memory(eval_pipe)
+
+        base_quality = compute_clip_prompt_and_style_scores(
+            base_paths, sel_prompts, val_ref_paths,
+            trigger=str(cfg["project"]["trigger_word"]),
+            clip_model_id=clip_id,
+            device=resolved_device,
+        )
+        raw_metrics: list[dict[str, Any]] = []
+        val_lookup = {f"step_{int(v['step']):04d}": float(v["val_loss"]) for v in val_history}
+        for cname, c_paths in ckpt_generated.items():
+            sc = compute_clip_prompt_and_style_scores(
+                c_paths, sel_prompts, val_ref_paths,
+                trigger=str(cfg["project"]["trigger_word"]),
+                clip_model_id=clip_id,
+                device=resolved_device,
+            )
+            raw_metrics.append({
+                "checkpoint": cname,
+                "val_loss": val_lookup.get(cname, float("nan")),
+                "clip_prompt_score": sc["clip_prompt_score"],
+                "style_similarity": sc["style_similarity"],
+            })
+
+        sel_name, quality_rows = select_best_checkpoint_composite(
+            raw_metrics,
+            prompt_weight=float(ev_cfg.get("prompt_weight", 0.55)),
+            style_weight=float(ev_cfg.get("style_weight", 0.45)),
+            base_prompt_score=float(base_quality["clip_prompt_score"]),
+            min_prompt_retention=float(ev_cfg.get("min_prompt_retention", 0.92)),
+        )
+        pd.DataFrame(quality_rows).to_csv(val_dir / "checkpoint_quality_metrics.csv", index=False)
+        plot_checkpoint_quality_chart(quality_rows, val_dir / "checkpoint_selection_chart.png", base_metrics=base_quality)
+    elif choice.lower() == "auto" and val_history:
         best_v = min(val_history, key=lambda r: float(r["val_loss"]))
         sel_name = f"step_{int(best_v['step']):04d}"
         if sel_name not in ckpt_dirs:
@@ -1192,6 +1912,10 @@ def train_lora_sd(
         "trigger_word": str(cfg["project"]["trigger_word"]),
         "lora_rank": str(lora_cfg["rank"]),
         "lora_alpha": str(lora_cfg["alpha"]),
+        "use_dora": str(use_dora),
+        "prior_preservation": str(prior_enabled),
+        "subject_rebalance": str(rebalance_enabled),
+        "selection_metric": select_metric,
         "selected_checkpoint": sel_name,
     })
     save_file(tensors, str(final_lora), metadata=meta)
@@ -1206,6 +1930,8 @@ def train_lora_sd(
         "final_lora_path": str(final_lora),
         "trainable_params": trainable_count,
         "total_unet_params": total_unet_params,
+        "checkpoint_quality": quality_rows,
+        "base_quality": base_quality,
     }
 
 
