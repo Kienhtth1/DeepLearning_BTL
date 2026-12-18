@@ -1,5 +1,5 @@
 {
-  "model": "dora_v2_sdxl_classic_shuimo",
+  "model": "lora_sdxl_classic_shuimo",
   "base_model": "stabilityai/stable-diffusion-xl-base-1.0",
   "trigger_word": "classic_shuimo",
   "adapter_type": "DoRA (use_dora=True, rank=16, alpha=8)",
@@ -27,7 +27,7 @@
   "max_train_steps": 900,
   "completed_steps": 900,
   "total_time_sec": 5596.76,
-  "final_lora_file": "checkpoints/lora_sd/Classic_ShuiMo_LoRAv2.safetensors",
+  "final_lora_file": "checkpoints/lora_sd/Classic_ShuiMo_LoRA.safetensors",
   "final_lora_size_mb": 91.38,
   "auto_selected_checkpoint": "step_0150",
   "selected_checkpoint": "step_0450",

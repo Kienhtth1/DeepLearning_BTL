@@ -1,4 +1,4 @@
-"""Offline unit tests for LoRA v2 (DoRA + Anti-Overfit) upgrades and Photo-to-Shui-mo converter."""
+"""Offline unit tests for Classic Shui-mo LoRA (DoRA + Anti-Overfit) and Photo-to-Shui-mo converter."""
 
 from __future__ import annotations
 
@@ -30,9 +30,9 @@ from src.training.train_lora_sd import (
 from src.utils import ROOT_DIR
 
 
-def test_lora_sd_v2_yaml_and_notebook_valid():
-    cfg = load_strict_yaml(ROOT_DIR / "configs" / "lora_sd_v2.yaml")
-    assert cfg["project"]["name"] == "Classic_ShuiMo_DoRA_v2"
+def test_lora_sd_dora_yaml_and_notebook_valid():
+    cfg = load_strict_yaml(ROOT_DIR / "configs" / "lora_sd.yaml")
+    assert cfg["project"]["name"] == "Classic_ShuiMo_LoRA"
     assert cfg["lora"]["use_dora"] is True
     assert cfg["lora"]["dropout"] == 0.0
     assert cfg["dataset"]["subject_rebalance"]["enabled"] is True
@@ -44,13 +44,13 @@ def test_lora_sd_v2_yaml_and_notebook_valid():
     assert cfg["evaluation"]["auto_select_metric"] == "composite"
     assert len(cfg["evaluation"]["selection_prompts"]) >= 5
 
-    nb_path = ROOT_DIR / "notebooks" / "04d_lora_sd_v2_dora.ipynb"
+    nb_path = ROOT_DIR / "notebooks" / "04b_lora_sd.ipynb"
     nb = nbformat.read(nb_path, as_version=4)
     nbformat.validate(nb)
     code_cells = [c for c in nb.cells if c.cell_type == "code"]
     assert len(code_cells) >= 6
     for idx, cell in enumerate(code_cells, 1):
-        ast.parse(cell.source, filename=f"04d_cell_{idx:02d}")
+        ast.parse(cell.source, filename=f"04b_cell_{idx:02d}")
 
 
 def test_subject_rebalance_and_weighted_bucket_sampler():
@@ -108,7 +108,7 @@ def test_load_extra_shuimo_pairs(tmp_path: Path):
 def test_composite_checkpoint_selector_catches_overfitting(tmp_path: Path):
     assert strip_trigger_for_clip("classic_shuimo, ancient temple on misty mountain") == "ancient temple on misty mountain"
 
-    # Simulate v1 scenario: step_0900 has higher style similarity (more mountain ink)
+    # Simulate overfitting scenario: step_0900 has higher style similarity (more mountain ink)
     # but drops >10% in CLIP prompt adherence (lost temple/scholar) -> must select step_0300!
     candidates = [
         {"checkpoint": "step_0150", "clip_prompt_score": 0.315, "style_similarity": 0.680},

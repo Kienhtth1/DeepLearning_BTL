@@ -1,8 +1,8 @@
 # ==============================================================================
-# Classic Shui-mo Style LoRA v2 (DoRA + Anti-Overfit) Configuration — SDXL Base 1.0
-# Consumed by: src/training/train_lora_sd.py & notebooks/04d_lora_sd_v2_dora.ipynb
+# Classic Shui-mo Style LoRA (DoRA + Anti-Overfit) Configuration — SDXL Base 1.0
+# Consumed by: src/training/train_lora_sd.py & notebooks/04b_lora_sd.ipynb
 #
-# Key upgrades over v1 (configs/lora_sd.yaml):
+# Key architecture & regularization features:
 #   1. DoRA (use_dora: true) — separates magnitude & direction updates for cleaner ink washes
 #   2. Subject-Balanced Oversampling — boosts temples/scholars/bridges/boats/cranes 2.0x
 #   3. Prior Preservation Loss — anchors Base SDXL subject priors (zero extra peak VRAM)
@@ -12,7 +12,7 @@
 # ==============================================================================
 
 project:
-  name: "Classic_ShuiMo_DoRA_v2"
+  name: "Classic_ShuiMo_LoRA"
   trigger_word: "classic_shuimo"
   seed: 42
 
@@ -107,7 +107,7 @@ preprocessing:
 training:
   train_batch_size: 1
   gradient_accumulation_steps: 1
-  learning_rate: 3.5e-5          # Gentler LR than v1 (5e-5) to slow down cliff overfitting
+  learning_rate: 3.5e-5          # Gentle LR to prevent cliff overfitting
   optimizer: "adamw_8bit"
   adam_beta1: 0.9
   adam_beta2: 0.999
@@ -171,8 +171,8 @@ evaluation:
     - "classic_shuimo, minimalist Chinese ink wash landscape of distant mountain silhouettes above calm open water with extensive spacious negative space, sparse composition, soft diluted gray ink washes on Xuan paper texture"
 
 output:
-  kaggle_output_dir: "/kaggle/working/Classic_ShuiMo_DoRA_v2"
-  local_output_dir: "outputs/Classic_ShuiMo_DoRA_v2"
+  kaggle_output_dir: "/kaggle/working/Classic_ShuiMo_LoRA"
+  local_output_dir: "outputs/Classic_ShuiMo_LoRA"
   final_lora_filename: "Classic_ShuiMo_LoRA.safetensors"
   selected_checkpoint: "auto"
   cleanup_temp_checkpoints: true

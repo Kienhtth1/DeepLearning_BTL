@@ -61,6 +61,8 @@ def test_lora_sd_yaml_strict_schema_and_sdxl_shuimo_values():
 
     assert cfg["lora"]["rank"] == 16
     assert cfg["lora"]["alpha"] == 8
+    assert cfg["lora"]["dropout"] == 0.0
+    assert cfg["lora"]["use_dora"] is True
     assert cfg["lora"]["target_modules"] == ["to_q", "to_k", "to_v", "to_out.0"]
 
     assert cfg["dataset"]["exclude_image_ids"] == ["CLAP_00415", "CLAP_01253", "CLAP_02707"]
@@ -68,6 +70,12 @@ def test_lora_sd_yaml_strict_schema_and_sdxl_shuimo_values():
     assert cfg["dataset"]["expected_valid_count"] == 217
     assert cfg["dataset"]["train_ratio"] == 0.90
     assert cfg["dataset"]["val_ratio"] == 0.10
+    assert cfg["dataset"]["subject_rebalance"]["enabled"] is True
+    assert cfg["dataset"]["subject_rebalance"]["rare_subject_weight"] >= 1.5
+
+    assert cfg["prior_preservation"]["enabled"] is True
+    assert cfg["prior_preservation"]["num_prior_images"] >= 16
+    assert cfg["prior_preservation"]["prior_loss_weight"] > 0.0
 
     assert cfg["preprocessing"]["resolution"] == 1024
     assert cfg["preprocessing"]["aspect_ratio_bucketing"] is True
@@ -75,14 +83,18 @@ def test_lora_sd_yaml_strict_schema_and_sdxl_shuimo_values():
 
     assert cfg["training"]["train_batch_size"] == 1
     assert cfg["training"]["gradient_accumulation_steps"] == 1
-    assert cfg["training"]["learning_rate"] == 5.0e-5
+    assert cfg["training"]["learning_rate"] == 3.5e-5
     assert cfg["training"]["optimizer"] == "adamw_8bit"
     assert cfg["training"]["lr_scheduler"] == "cosine"
-    assert cfg["training"]["warmup_ratio"] == 0.05
-    assert 1200 <= cfg["training"]["max_train_steps"] <= 1500
+    assert cfg["training"]["warmup_ratio"] == 0.08
+    assert cfg["training"]["max_train_steps"] == 900
+    assert cfg["training"]["caption_dropout_prob"] == 0.10
     assert cfg["training"]["mixed_precision"] == "fp16"
     assert cfg["training"]["gradient_checkpointing"] is True
     assert cfg["training"]["max_grad_norm"] == 1.0
+
+    assert cfg["evaluation"]["auto_select_metric"] == "composite"
+    assert len(cfg["evaluation"]["selection_prompts"]) >= 5
 
     assert cfg["output"]["final_lora_filename"] == "Classic_ShuiMo_LoRA.safetensors"
 
@@ -239,7 +251,7 @@ def test_kaggle_notebook_valid_json_syntax_and_full_yaml_parity():
     nbformat.validate(nb)
 
     code_cells = [c for c in nb.cells if c.cell_type == "code"]
-    assert len(code_cells) >= 19
+    assert len(code_cells) >= 6
     assert "RUN_TRAINING =" in code_cells[0].source
 
     all_src = "\n\n".join(c.source for c in code_cells)
@@ -247,8 +259,25 @@ def test_kaggle_notebook_valid_json_syntax_and_full_yaml_parity():
         ast.parse(c.source, filename=f"04b_lora_sd_cell_{idx:02d}")
 
     low_src = all_src.lower()
-    for stale in ["dongho", "tranh_dan_gian", "sd-vae-ft-mse", "stable-diffusion-v1-5", "donghostyledataset"]:
-        assert stale not in low_src, f"Stale SD 1.5 / Dong Ho reference found: {stale}"
+    for stale in [
+        "dongho",
+        "tranh_dan_gian",
+        "sd-vae-ft-mse",
+        "stable-diffusion-v1-5",
+        "donghostyledataset",
+        "lora_sd_v2",
+        "04d_lora_sd",
+    ]:
+        assert stale not in low_src, f"Stale reference found in 04b_lora_sd.ipynb: {stale}"
 
-    unused = [lk for lk in _collect_leaf_keys(cfg) if f'"{lk.split(".")[-1]}"' not in all_src and f"'{lk.split('.')[-1]}'" not in all_src]
-    assert not unused, f"YAML keys not consumed by 04b_lora_sd.ipynb: {unused}"
+    for required_token in ["configs/lora_sd.yaml", "load_strict_yaml", "train_lora_sd", "generate_eval_comparison"]:
+        assert required_token in all_src, f"Expected notebook to invoke {required_token}"
+
+    trainer_src = (ROOT_DIR / "src" / "training" / "train_lora_sd.py").read_text(encoding="utf-8")
+    combined_src = all_src + "\n" + trainer_src
+    unused = [
+        lk
+        for lk in _collect_leaf_keys(cfg)
+        if f'"{lk.split(".")[-1]}"' not in combined_src and f"'{lk.split('.')[-1]}'" not in combined_src
+    ]
+    assert not unused, f"YAML keys not consumed by 04b_lora_sd.ipynb or train_lora_sd.py: {unused}"

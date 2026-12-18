@@ -7,7 +7,7 @@ Cài đặt **VAE**, **DCGAN** và **DDPM (bản nhỏ)** trên cùng một tậ
 |---|---|
 | **Đầu vào** | Lúc train: tập ảnh. Lúc sinh: vector nhiễu ngẫu nhiên |
 | **Đầu ra** | Ảnh mới cùng phân phối với dữ liệu train |
-| **Dữ liệu** | Fashion-MNIST 32×32 (mặc định) · CelebA 64×64 · ảnh tranh dân gian / trang phục tự thu thập |
+| **Dữ liệu** | Fashion-MNIST 32×32 (mặc định) · CelebA 64×64 · tranh phong cảnh thủy mặc tự thu thập |
 | **Kiến thức** | Autoencoder, VAE, GAN, DDPM, FID |
 | **Mở rộng** | Conditional generation · nội suy không gian ẩn · fine-tune Stable Diffusion bằng LoRA |
 
@@ -65,8 +65,9 @@ DeepLearning_BTL/
 │   │   └── ddpm.py            
 │   ├── training/              
 │   ├── evaluation/            
-│   │                          
+│   ├── inference/             
 │   └── utils/common.py       
+├── hf_space/                  
 ├── notebooks/
 │   ├── 01_data_exploration.ipynb   
 │   ├── 02_vae.ipynb 02b_vae_phase3.ipynb 04_ddpm.ipynb 04b_lora_sd.ipynb
