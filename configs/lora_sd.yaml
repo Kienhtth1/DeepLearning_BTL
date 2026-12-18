@@ -1,26 +1,35 @@
 # ==============================================================================
-# Classic Shui-mo Style LoRA Training Configuration — SDXL Base 1.0 (Kaggle GPU)
-# Consumed 1-to-1 by: notebooks/04b_lora_sd.ipynb
-# Previous backup: backups/pre_sdxl_shuimo_refactor/lora_sd.yaml.bak
+# Classic Shui-mo Style LoRA v2 (DoRA + Anti-Overfit) Configuration — SDXL Base 1.0
+# Consumed by: src/training/train_lora_sd.py & notebooks/04d_lora_sd_v2_dora.ipynb
+#
+# Key upgrades over v1 (configs/lora_sd.yaml):
+#   1. DoRA (use_dora: true) — separates magnitude & direction updates for cleaner ink washes
+#   2. Subject-Balanced Oversampling — boosts temples/scholars/bridges/boats/cranes 2.0x
+#   3. Prior Preservation Loss — anchors Base SDXL subject priors (zero extra peak VRAM)
+#   4. Caption Dropout (10%) — sharpens CFG prompt responsiveness
+#   5. Automatic Composite Checkpoint Selection (CLIP Prompt Adherence + Shui-mo Style Similarity)
+#   6. Optional Extra Curated Dataset Merging (drop extra image+.txt folders into extra_datasets_dirs)
 # ==============================================================================
 
 project:
-  name: "Classic_ShuiMo_LoRA"
+  name: "Classic_ShuiMo_DoRA_v2"
   trigger_word: "classic_shuimo"
   seed: 42
 
 model:
   base_model_id: "stabilityai/stable-diffusion-xl-base-1.0"
-  local_model_path: null         # Optional: /kaggle/input/<mounted-sdxl-dir> for offline Kaggle runs
+  local_model_path: null
   revision: null
-  variant: "fp16"                # Uses FP16 weights if present on Hub/local dir; auto-falls back if absent
-  train_text_encoder: false      # Keep both SDXL CLIP text encoders strictly frozen
-  vae_fp32_upcast: true          # Upcast SDXL VAE to FP32 during encode/decode to prevent FP16 NaN latents
+  variant: "fp16"
+  train_text_encoder: false
+  vae_fp32_upcast: true
 
 lora:
   rank: 16
   alpha: 8
-  dropout: 0.0
+  dropout: 0.0                   # Keep 0.0 for fast/low-VRAM PEFT DoRA kernel path
+  use_dora: true                 # Weight-Decomposed LoRA (DoRA)
+  use_rslora: false
   target_modules:
     - "to_q"
     - "to_k"
@@ -29,7 +38,7 @@ lora:
   init_lora_weights: "gaussian"
 
 dataset:
-  dataset_root_kaggle: null      # Auto-detected under /kaggle/input/ when null; or set explicit /kaggle/input/<slug>
+  dataset_root_kaggle: null
   dataset_root_local: "CLAP_Classic_ShuiMo_Cleaned"
   metadata_csv: "metadata/caption_audit_metadata.csv"
   images_dir: "accepted/images"
@@ -41,9 +50,50 @@ dataset:
     - "CLAP_02707"
   expected_accepted_count: 220
   expected_valid_count: 217
+  extra_datasets_dirs: []        # Optional: ["data/custom/extra_shuimo_subjects"] with image+.txt pairs
   train_ratio: 0.90
   val_ratio: 0.10
   split_seed: 42
+  subject_rebalance:
+    enabled: true
+    rare_subject_weight: 2.0
+    rare_subject_keywords:
+      - "temple"
+      - "pagoda"
+      - "pavilion"
+      - "monastery"
+      - "boat"
+      - "fisherman"
+      - "bridge"
+      - "scholar"
+      - "figure"
+      - "monk"
+      - "crane"
+      - "bird"
+      - "village"
+      - "house"
+      - "hut"
+      - "waterfall"
+      - "bamboo"
+      - "snow"
+      - "winter"
+
+prior_preservation:
+  enabled: true
+  prior_dir: null                # Defaults to <output_dir>/prior_preservation_images (auto-generated once & cached)
+  num_prior_images: 32
+  prior_loss_weight: 0.50
+  num_inference_steps: 24
+  guidance_scale: 7.0
+  prior_prompts:
+    - "traditional painting of an ancient wooden temple perched on a misty mountain cliff"
+    - "traditional painting of a lone fisherman in a small wooden boat on a quiet river"
+    - "traditional painting of an arched stone bridge crossing a rushing mountain stream"
+    - "traditional painting of a solitary robed scholar sitting beneath gnarled pine trees"
+    - "traditional painting of two white cranes flying over misty cliffs and calm water"
+    - "traditional painting of a lush bamboo grove beside a cascading mountain waterfall"
+    - "traditional painting of a wooden pavilion inside a pine forest on a rocky hill"
+    - "traditional painting of a distant mountain village with tiled roofs in valley mist"
 
 preprocessing:
   resolution: 1024
@@ -51,49 +101,63 @@ preprocessing:
   bucket_step: 64
   bucket_min_dim: 512
   bucket_max_dim: 1536
-  allow_upscale: true            # Verified CLAP images are 512x512; preserve aspect ratio via Lanczos upscale
-  random_horizontal_flip: false  # Disabled to avoid mirroring Chinese calligraphy and seals backwards
+  allow_upscale: true
+  random_horizontal_flip: false
 
 training:
   train_batch_size: 1
   gradient_accumulation_steps: 1
-  learning_rate: 5.0e-5
-  optimizer: "adamw_8bit"        # Uses bitsandbytes.optim.AdamW8bit (requires bitsandbytes on CUDA)
+  learning_rate: 3.5e-5          # Gentler LR than v1 (5e-5) to slow down cliff overfitting
+  optimizer: "adamw_8bit"
   adam_beta1: 0.9
   adam_beta2: 0.999
   adam_epsilon: 1.0e-8
-  weight_decay: 1.0e-2
+  weight_decay: 2.0e-2           # Slightly stronger weight decay for small-dataset regularization
   lr_scheduler: "cosine"
-  warmup_ratio: 0.05
-  max_train_steps: 1350          # Configurable starting target within 1,200-1,500 steps (~6.9 epochs on 195 train pairs)
+  warmup_ratio: 0.08
+  max_train_steps: 900           # Focused training horizon with denser checkpoints
   mixed_precision: "fp16"
   gradient_checkpointing: true
   max_grad_norm: 1.0
-  min_snr_gamma: 5.0             # Stabilizes multi-timestep gradients across ink contrast & negative space
-  noise_offset: 0.03             # Subtle offset to preserve pure Xuan paper whites and deep black ink
+  min_snr_gamma: 5.0
+  noise_offset: 0.03
+  caption_dropout_prob: 0.10     # 10% unconditional dropout sharpens CFG & prompt fidelity
   dataloader_num_workers: 0
   log_every: 25
   val_loss_every: 150
-  save_every: 300                # Saves checkpoints at steps 300, 600, 900, 1200, and final 1350
-  resume_from_checkpoint: null   # Optional path to checkpoint_step_XXXX directory to resume an interrupted run
+  save_every: 150                # Saves checkpoints at 150, 300, 450, 600, 750, 900
+  resume_from_checkpoint: null
 
 memory:
-  cache_text_embeddings: true    # Pre-encode all captions with dual SDXL text encoders then unload both from VRAM
-  cache_latents: true            # Pre-encode all bucketed images with FP32 VAE then unload VAE from VRAM
+  cache_text_embeddings: true
+  cache_latents: true
   use_xformers_if_available: true
   vae_slicing: true
   vae_tiling: true
-  min_vram_gb: 14.5              # Minimum CUDA VRAM for SDXL 1024x1024 LoRA (Kaggle T4 15-16 GB)
+  min_vram_gb: 14.5
 
 evaluation:
-  run_base_comparison: true      # Also generate Base SDXL 1.0 reference images on identical seeds for comparison
+  run_base_comparison: true
+  auto_select_metric: "composite"  # Uses CLIP Prompt Adherence + Shui-mo Style Similarity instead of flat val_loss
+  clip_model_id: "openai/clip-vit-base-patch32"
+  prompt_weight: 0.55
+  style_weight: 0.45
+  min_prompt_retention: 0.92       # Penalizes checkpoints whose CLIP prompt score drops >8% below Base SDXL
+  selection_inference_steps: 24
+  selection_lora_scale: 0.75
   num_inference_steps: 30
   guidance_scale: 7.0
-  lora_scale: 1.0
+  lora_scale: 0.75
   width: 1024
   height: 1024
   eval_seed: 2026
   negative_prompt: "photorealistic, photograph, 3d render, oil painting, acrylic painting, western watercolor, vivid neon colors, highly saturated colors, anime, manga, cartoon, digital illustration, modern buildings, watermark, photo frame, blurry, low quality, distorted"
+  selection_prompts:
+    - "classic_shuimo, traditional Chinese ink wash landscape of a small ancient temple perched on a towering misty mountain, expressive dry-brush cliff strokes, layered monochrome black and gray ink washes"
+    - "classic_shuimo, traditional Chinese ink wash landscape of a lone fisherman in a wooden boat on a quiet river, distant misty mountain silhouettes, spacious negative space"
+    - "classic_shuimo, traditional Chinese ink wash landscape of a long stone bridge crossing a rushing mountain stream between rocky pine-clad banks, layered monochromatic ink washes"
+    - "classic_shuimo, traditional Chinese ink wash landscape of a solitary robed scholar sitting beside a quiet mountain stream beneath gnarled pine trees, tranquil asymmetrical composition"
+    - "classic_shuimo, traditional Chinese ink wash landscape of two white cranes flying above misty pine-covered cliffs and calm water, delicate brushwork, spacious negative space"
   benchmark_prompts:
     - "classic_shuimo, traditional Chinese ink wash landscape of a small ancient temple perched on a towering misty mountain, expressive dry-brush cliff strokes, layered monochrome black and gray ink washes, drifting valley clouds"
     - "classic_shuimo, traditional Chinese ink wash landscape of a lone fisherman in a wooden boat on a quiet river, distant misty mountain silhouettes, spacious negative space, delicate brushwork, diluted black and gray ink"
@@ -107,8 +171,8 @@ evaluation:
     - "classic_shuimo, minimalist Chinese ink wash landscape of distant mountain silhouettes above calm open water with extensive spacious negative space, sparse composition, soft diluted gray ink washes on Xuan paper texture"
 
 output:
-  kaggle_output_dir: "/kaggle/working/Classic_ShuiMo_LoRA"
-  local_output_dir: "outputs/Classic_ShuiMo_LoRA"
+  kaggle_output_dir: "/kaggle/working/Classic_ShuiMo_DoRA_v2"
+  local_output_dir: "outputs/Classic_ShuiMo_DoRA_v2"
   final_lora_filename: "Classic_ShuiMo_LoRA.safetensors"
-  selected_checkpoint: "auto"    # 'auto' selects lowest held-out val loss; override e.g. 'step_0900' after visual review
-  cleanup_temp_checkpoints: true # Removes heavy temporary training_state.pt & unselected checkpoints after verified export
+  selected_checkpoint: "auto"
+  cleanup_temp_checkpoints: true
