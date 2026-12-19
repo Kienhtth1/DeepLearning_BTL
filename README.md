@@ -144,8 +144,10 @@ Lệnh đầu tự huấn luyện ResNet-18 nếu thiếu `checkpoints/fmnist_cl
 
 ### SDXL và LoRA
 
-- [Thí nghiệm trong báo cáo và slide](https://github.com/Kienhtth1/DeepLearning_BTL/blob/bba86616827d184d4cd49bc9321450d999dfe983/outputs/lora_sd_train_log.json) chạy 1.350 bước. Nhóm chọn ảnh ở `step_0300` theo quan sát. [Bản xuất trên Drive](https://drive.google.com/drive/folders/1C-c3mEN6ZUpmH0GOSP6accDg2SoSD7hq) ghi `step_0900` trong `training_summary.md`.
-- [Thí nghiệm mới trong main](outputs/lora_sd_train_log.json) dùng DoRA, 900 bước, chọn `step_0450`. [Notebook 04b](notebooks/04b_lora_sd.ipynb) mặc định đọc kết quả của lần này. Ba mốc trên không thể dùng thay thế cho nhau để tái lập đúng ảnh.
+- Báo cáo (Mục 5.5) dùng lần huấn luyện cuối: LoRA phân rã trọng số, 900 bước, chọn `step_0450` ([log](outputs/lora_sd_train_log.json), [notebook 04b](notebooks/04b_lora_sd.ipynb)). Trọng số tương ứng
+là `Classic_ShuiMo_LoRA.safetensors` trong Checkpoint_DL.
+- Lần thử LoRA chuẩn 1.350 bước trước đó chỉ dùng làm bản cơ sở để phân tích lỗi quá khớp ([log
+cũ](https://github.com/Kienhtth1/DeepLearning_BTL/blob/bba86616827d184d4cd49bc9321450d999dfe983/outputs/lora_sd_train_log.json)).
 
 Để huấn luyện phiên bản mới, chuẩn bị GPU, SDXL Base 1.0 và [kiểm tra bộ dữ liệu CLAP](#bộ-dữ-liệu-clap-cho-lora). Pytest bỏ qua kiểm thử tích hợp CLAP nếu thiếu bộ dữ liệu tại vị trí mặc định.
 
