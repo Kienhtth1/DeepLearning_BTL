@@ -2,7 +2,7 @@
 
     python -m src.evaluation.compare_all
 
-Đọc outputs/<model>_eval.json (VAE, CVAE, DDPM, DCGAN, CDCGAN), outputs/fid_results.json (FID GAN)
+Đọc outputs/<model>_eval.json (VAE, CVAE, DDPM, DCGAN, CDCGAN), các benchmark
 và outputs/<model>_train_log.json, rồi xuất vào outputs/comparison/:
 - summary.csv, summary.md        : bảng tổng hợp (ô thiếu ghi "-")
 - fid_bar.png                    : FID 10k của 5 mô hình
@@ -56,7 +56,6 @@ def _load(path: Path):
 
 
 def collect(out_dir: Path) -> list[dict]:
-    fid_rows = {r["model"]: r for r in (_load(out_dir / "fid_results.json") or [])}
     rows = []
     for key, label, family, cond, owner in MODELS:
         ev = _load(out_dir / f"{key}_eval.json") or {}
@@ -67,9 +66,6 @@ def collect(out_dir: Path) -> list[dict]:
             for k, v in src.items():
                 if k != "history" and v is not None:
                     r[k] = v
-        if "fid" not in r and key in fid_rows:
-            r["fid"], r["fid_n_images"] = fid_rows[key]["fid"], fid_rows[key]["n_samples"]
-            r.setdefault("num_params", fid_rows[key].get("num_params"))
         if "sec_per_image" not in r and r.get("images_per_sec"):
             r["sec_per_image"] = 1.0 / r["images_per_sec"]
         if r.get("generator_params") is None and key == "ddpm":
@@ -79,6 +75,34 @@ def collect(out_dir: Path) -> list[dict]:
         r["model"], r["family"] = label, family
         rows.append(r)
     return rows
+
+
+def report_table(rows: list[dict]) -> str:
+    """Dựng Bảng 2 từ kết quả chuẩn. Từ chối gắn nhãn FID 10k cho lần chạy thử."""
+    def fmt(value, digits=2):
+        return f"{value:,.{digits}f}".translate(str.maketrans(",.", ".,"))
+
+    columns = ("epoch", "fid", "lpips_diversity", "images_per_sec", "generator_params",
+               "num_params", "peak_vram_mb", "total_time_sec")
+    lines = [
+        "| Mô hình | Epoch | FID ↓ | LPIPS ↑ | Ảnh/s ↑ | Khi sinh | Tổng | VRAM (MiB) | Train (phút) |",
+        "|---|---:|---:|---:|---:|---:|---:|---:|---:|",
+    ]
+    for row in rows:
+        r = dict(row, epoch=row.get("epoch") or row.get("best_epoch"))
+        missing = [k for k in columns if r.get(k) is None]
+        if missing:
+            raise ValueError(f"{r['model']} thiếu {', '.join(missing)}")
+        if r.get("fid_n_images") != 10_000 or r.get("dataset") != "fashion_mnist":
+            raise ValueError(f"{r['model']}: Bảng 2 yêu cầu FID trên 10.000 ảnh Fashion-MNIST.")
+        if (r.get("lpips_net"), r.get("lpips_n_images"), r.get("lpips_n_pairs")) != ("alex", 1000, 2000):
+            raise ValueError(f"{r['model']}: Bảng 2 yêu cầu LPIPS AlexNet, 1.000 ảnh và 2.000 cặp.")
+        name = "cDCGAN" if r["key"] == "cdcgan" else r["model"]
+        cells = [name, str(r["epoch"]), fmt(r["fid"]), fmt(r["lpips_diversity"], 3),
+                 fmt(r["images_per_sec"]), fmt(r["generator_params"], 0), fmt(r["num_params"], 0),
+                 fmt(r["peak_vram_mb"]), fmt(r["total_time_sec"] / 60)]
+        lines.append("| " + " | ".join(cells) + " |")
+    return "\n".join(lines)
 
 
 def _fmt(k, v):
@@ -241,7 +265,12 @@ def run(out_dir: str | Path | None = None) -> list[dict]:
 def main(argv=None):
     p = argparse.ArgumentParser(description="Tổng hợp & so sánh 5 mô hình (Phase 4)")
     p.add_argument("--out-dir", default=None)
-    run(p.parse_args(argv).out_dir)
+    p.add_argument("--report", action="store_true", help="In Bảng 2 của báo cáo, không ghi file")
+    args = p.parse_args(argv)
+    if args.report:
+        print(report_table(collect(Path(args.out_dir) if args.out_dir else ROOT_DIR / "outputs")))
+    else:
+        run(args.out_dir)
 
 
 if __name__ == "__main__":

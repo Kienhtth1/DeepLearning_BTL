@@ -37,11 +37,7 @@ def _format_rel_path(path: Path) -> str:
 
 
 def _load_torch_checkpoint(ckpt_path: Path, map_location: str | torch.device) -> dict[str, Any]:
-    """Đọc checkpoint PyTorch tương thích cả PyTorch cũ và PyTorch >= 2.6."""
-    try:
-        return torch.load(ckpt_path, map_location=map_location, weights_only=False)
-    except TypeError:
-        return torch.load(ckpt_path, map_location=map_location)
+    return torch.load(ckpt_path, map_location=map_location, weights_only=True)
 
 
 def measure_generation_speed(

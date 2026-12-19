@@ -54,20 +54,13 @@ def evaluate_gan(
                     "device": str(device), "generator_params": gen_params}
 
     # ---- FID ----
-    fid_file = ROOT_DIR / "outputs" / "fid_results.json"
-    if recompute_fid or not fid_file.exists():
-        from src.evaluation.fid_score import evaluate_model_fid
+    from src.evaluation.fid_score import evaluate_model_fid
 
-        real = ROOT_DIR / "data" / "processed" / f"{cfg['data']['name']}_{cfg['data']['image_size']}" / "fid_real"
-        t0 = time.time()
-        result["fid"] = round(float(evaluate_model_fid(model, real, n_samples=n_fid, batch_size=batch_size,
-                                                       device=device)), 3)
-        result.update({"fid_n_images": n_fid, "fid_time_sec": round(time.time() - t0, 1)})
-    else:
-        rows = {r["model"]: r for r in json.load(open(fid_file, encoding="utf-8"))}
-        if model_name in rows:
-            result.update({"fid": rows[model_name]["fid"], "fid_n_images": rows[model_name]["n_samples"],
-                           "fid_source": "outputs/fid_results.json"})
+    real = ROOT_DIR / "data" / "processed" / f"{cfg['data']['name']}_{cfg['data']['image_size']}" / "fid_real"
+    t0 = time.time()
+    fid = evaluate_model_fid(model, real, n_samples=n_fid, batch_size=batch_size,
+                             device=device, cache_real_stats=not recompute_fid)
+    result.update(fid=round(float(fid), 3), fid_n_images=n_fid, fid_time_sec=round(time.time() - t0, 1))
     print(f"[Eval {model_name}] FID {result.get('fid')}")
 
     # ---- Benchmark ----
@@ -90,7 +83,7 @@ def main(argv=None):
     p = argparse.ArgumentParser(description="Benchmark DCGAN/CDCGAN")
     p.add_argument("--model", required=True, choices=["dcgan", "cdcgan"])
     p.add_argument("--ckpt", default=None)
-    p.add_argument("--fid", action="store_true", help="Tính lại FID thay vì lấy từ fid_results.json")
+    p.add_argument("--fid", action="store_true", help="Tính lại cả thống kê ảnh thật. FID luôn đo trên checkpoint vừa nạp.")
     p.add_argument("--n-fid", type=int, default=10_000)
     p.add_argument("--batch-size", type=int, default=128)
     a = p.parse_args(argv)

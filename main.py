@@ -102,7 +102,7 @@ def _load_model_from_checkpoint(
     """Nạp đúng kiến trúc và trọng số của mô hình từ checkpoint."""
     from src.data import get_dataloader_from_config
 
-    ckpt = torch.load(ckpt_file, map_location=device)
+    ckpt = torch.load(ckpt_file, map_location=device, weights_only=True)
     model_name = model_name.lower()
 
     if model_name == "dcgan":
@@ -339,7 +339,7 @@ def _run_dcgan_sample(cfg: dict, ckpt_path: str | None = None, n_samples: int = 
         sys.exit(f"Lỗi: Không tìm thấy checkpoint tại {ckpt_file}. Vui lòng kiểm tra lại đường dẫn!")
 
     print(f"[DCGAN Sample] Nạp checkpoint: {ckpt_file}")
-    ckpt = torch.load(ckpt_file, map_location=device)
+    ckpt = torch.load(ckpt_file, map_location=device, weights_only=True)
 
     if "model_config" in ckpt:
         m_cfg = ckpt["model_config"]
@@ -396,7 +396,7 @@ def _run_cdcgan_sample(
         sys.exit(f"Lỗi: Không tìm thấy checkpoint tại {ckpt_file}. Vui lòng kiểm tra lại đường dẫn!")
 
     print(f"[cDCGAN Sample] Nạp checkpoint: {ckpt_file}")
-    ckpt = torch.load(ckpt_file, map_location=device)
+    ckpt = torch.load(ckpt_file, map_location=device, weights_only=True)
 
     if "model_config" in ckpt:
         m_cfg = ckpt["model_config"]
@@ -463,7 +463,7 @@ def _run_ddpm_sample(cfg: dict, ckpt_path: str | None = None, n_samples: int = 1
         sys.exit(f"Lỗi: Không tìm thấy checkpoint tại {ckpt_file}. Vui lòng kiểm tra lại đường dẫn!")
 
     print(f"[DDPM Sample] Nạp checkpoint: {ckpt_file}")
-    ckpt = torch.load(ckpt_file, map_location=device)
+    ckpt = torch.load(ckpt_file, map_location=device, weights_only=True)
 
     # Đọc cấu hình mô hình từ checkpoint hoặc từ cfg
     if "model_config" in ckpt:
