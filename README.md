@@ -2,7 +2,7 @@
 
 Học phần Học sâu, Viện Trí tuệ Nhân tạo, Trường Đại học Công nghệ, ĐHQGHN. Nhóm so sánh năm mô hình trên Fashion-MNIST 32×32 và khảo sát sinh ảnh theo nhãn, nội suy không gian ẩn, tinh chỉnh SDXL cho tranh thủy mặc.
 
-[Báo cáo PDF](Nhom19_DeTai04.pdf) · [Slide thuyết trình](https://docs.google.com/presentation/d/1wU_UDks1LkfCGvyKzIX3_fBpngdd9GkbaSAHODECSyI/edit?usp=drivesdk) · [Trọng số trên Google Drive](https://drive.google.com/drive/folders/15fsbGtpXjLhFkZhYWxAnatLU_IK5_TDs) · [Bảng kết quả](notebooks/05_evaluation_all.ipynb) · [Đánh giá có điều kiện](notebooks/05b_conditional.ipynb)
+[Slide thuyết trình](https://docs.google.com/presentation/d/1wU_UDks1LkfCGvyKzIX3_fBpngdd9GkbaSAHODECSyI/edit?usp=drivesdk) · [Trọng số trên Google Drive](https://drive.google.com/drive/folders/15fsbGtpXjLhFkZhYWxAnatLU_IK5_TDs) · [Bảng kết quả](notebooks/05_evaluation_all.ipynb) · [Đánh giá có điều kiện](notebooks/05b_conditional.ipynb)
 
 ## Cài đặt
 
