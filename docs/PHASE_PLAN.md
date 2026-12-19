@@ -42,4 +42,4 @@ Chung: lưu checkpoint `checkpoints/<model>/epoch_XX.pth` (đẩy lên Drive), l
 
 `report/report.pdf`, `slides/presentation.pptx`.
 
-## Dự phòng 05/12 - 08/12 · Nộp 09/12
+## Phase 6 - Chỉnh sửa và hoản thiện (Thời gian còn lại)

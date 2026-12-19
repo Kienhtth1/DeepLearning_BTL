@@ -33,5 +33,4 @@
 | **Phase 3** | 21/11 – 27/11 | Làm Phần mở rộng & Code tính FID/Speed | Interpolation, CGAN, LoRA, `fid_score.py`, `benchmark.py` | Chia theo chuyên môn |
 | **Phase 4** | 28/11 – 30/11 | Đánh giá trực diện & Code Freeze | Notebook `05_evaluation_all.ipynb`, `main.py` | **Cả nhóm** |
 | **Phase 5** | 01/12 – 04/12 | Viết báo cáo & Làm Slide thuyết trình | `report.pdf`, `presentation.pptx` | **Cả nhóm** |
-| **DỰ PHÒNG** | **05/12 – 08/12** | **Khoảng đệm an toàn / Fix lỗi phát sinh** | **Dự phòng sự cố train chậm / sửa báo cáo** | **Cả nhóm** |
-| **HẠN NỘP** | **09/12** | **Nộp bài chính thức** | **Bàn giao 100%** | **Cả nhóm** |
+| **Phase 6** | Tg còn lại | Chỉnh sửa và hoàn thiện | Sản phẩm bàn giao cuối | **Cả nhóm** |
